@@ -40,6 +40,16 @@ If you later drag a clip's edges past a transcribed section, the missing part is
 
 Stories come first: anecdotes told by someone who was there, with a setup and a payoff (backstage fights, ribs, firings, road stories, how a famous moment really happened). Any era counts. Timeliness gives a good story a boost but doesn't rescue a weak one, and opinions, hot takes and news reactions rank below a decent story.
 
+## The 2K bin
+
+When Make clips picks a clip that should have 2K footage and none of your captures match it, the clip doesn't go out without it. It waits in the **2K bin** (left rail; the badge shows how many), grouped by matchup: "Ric Flair vs Sting, 2 clips". Each matchup says how much of the match to record and what to name the file.
+
+Then either:
+- press **Attach capture…** and pick the recording (a file from outside your 2K folder is copied in under the matchup's name, so future clips find it too), then **Render**; or
+- just save the recording in your 2K folder under the name shown. The bin spots it, and the next Make clips renders those clips by itself.
+
+Click a matchup's name to change who the match is between. **Render without 2K** skips the footage; **Remove** puts a clip back in Review. From Review, **Send to 2K bin** adds any clip. Interviews with clips in the bin are never cleaned up, so the video is there when you render. To go back to rendering face-only when nothing matches: Settings > 2K footage > **When no capture matches**.
+
 ## Extras
 
 - **Caption proofreading** (on): before a clip renders, Claude checks its captions for misheard names and respells them. It can only swap a word for a word, so timing never changes.

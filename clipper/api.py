@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import (applog, cleanup, config, db, ingest, jobs, news, pipeline, render, signals, transcribe,
-               remind, updater, util, ytdlp)
+               remind, twokbin, updater, util, ytdlp)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -212,7 +212,14 @@ class Api:
             return {"busy": self._busy, "label": self._label, "steps": list(self._steps),
                     "progress": self._progress, "error": self._job_error, "rev": self._rev,
                     "log": lines, "next": int(since) + len(lines),
-                    "update": self._update["latest"] if self._update else ""}
+                    "update": self._update["latest"] if self._update else "",
+                    "bin": self._bin_count()}
+
+    def _bin_count(self):
+        try:
+            return len(twokbin.clips())
+        except Exception:
+            return 0
 
     @exposed
     def get_state(self):
@@ -436,6 +443,8 @@ class Api:
         for i in db.list_interviews():
             if i["status"] not in ("analyzed", "done"):
                 continue
+            if not (i["source_path"] and Path(i["source_path"]).exists()):
+                continue    # the video was deleted: its clips can't be previewed or re-cut
             clips = [{
                 "id": c["id"], "title": c["title"], "rating": c["rating"], "status": c["status"],
                 "start": c["start"], "end": c["end"], "framing": c["framing"],
@@ -594,6 +603,7 @@ class Api:
             "scheduled_for": c["scheduled_for"], "posted_at": c["posted_at"], "views": c["views"],
             "caption": c["caption"], "thumb": self._thumb(c), "video": self._media(c["output_path"]),
             "missing": not (c["output_path"] and Path(c["output_path"]).exists()),
+            "source_gone": not self._source_exists(c["interview_id"]),
         } for c in clips]
         every = db.list_clips(statuses=["rendered", "scheduled", "posted"])
         banked = sum(1 for c in every if c["status"] != "posted")
@@ -605,6 +615,83 @@ class Api:
                 "runway_weeks": round(banked / per_week, 1),
                 "ab": {"split": {"n": len(split), "avg": sum(split) // len(split) if split else 0},
                        "plain": {"n": len(plain), "avg": sum(plain) // len(plain) if plain else 0}}}
+
+    def _source_exists(self, iid):
+        iv = db.get_interview(iid)
+        return bool(iv and iv["source_path"] and Path(iv["source_path"]).exists())
+
+    # ── 2K bin ──────────────────────────────────────────────────────────────
+
+    @exposed
+    def bin_list(self):
+        return {"groups": twokbin.groups(self._cfg), "folder": self._cfg.get("gameplay_dir") or "",
+                "speed": float(self._cfg.get("gameplay_speed", 2.0) or 2.0)}
+
+    @exposed
+    def bin_add(self, cid):
+        """Send a clip from Review to the 2K bin."""
+        twokbin.add([int(cid)])
+        self._bump()
+        return twokbin.matchup(db.get_clip(int(cid)))
+
+    @exposed
+    def bin_remove(self, ids):
+        twokbin.take_out(ids)
+        self._bump()
+        return True
+
+    @exposed
+    def bin_matchup(self, ids, text):
+        label = twokbin.set_matchup(ids, text)
+        self._bump()
+        return label
+
+    @exposed
+    def bin_attach(self, ids):
+        files = self._dialog("open", allow_multiple=False, file_types=VIDEO_TYPES,
+                             directory=self._cfg.get("gameplay_dir") or "")
+        if not files:
+            return ""
+        path = files[0]
+
+        def job():
+            used = twokbin.attach(self._cfg, ids, path, self._log)
+            self._log(f"✓ Attached {Path(used).name} to {len(ids)} clip{'s' if len(ids) != 1 else ''}")
+        self._start("Attaching 2K capture", [], job)
+        return Path(path).name
+
+    @exposed
+    def bin_render(self, ids, with_2k=True):
+        ids = [int(i) for i in ids]
+        if with_2k:
+            missing = [i for i in ids if not twokbin.capture_for(self._cfg, db.get_clip(i))]
+            if missing:
+                raise RuntimeError("Attach a 2K capture first, or use Render without 2K.")
+
+        def job():
+            self._step("render", "active")
+            done = []
+            for cid in ids:
+                c = db.get_clip(cid)
+                if with_2k:
+                    db.update_clip(cid, status="approved", framing="split",
+                                   gameplay=twokbin.capture_for(self._cfg, c))
+                else:
+                    db.update_clip(cid, status="approved", framing="face", gameplay="")
+                try:
+                    pipeline.render_clip(self._cfg, cid, self._log)
+                    done.append(cid)
+                except jobs.Cancelled:
+                    db.update_clip(cid, status=twokbin.STATUS)
+                    raise
+                except Exception as e:      # keep it in the bin and carry on with the rest
+                    db.update_clip(cid, status=twokbin.STATUS)
+                    self._log(f"✗ render failed for “{c['title']}”: {e}")
+            if done:
+                self._log(f"★ Rendered {len(done)} clip{'s' if len(done) != 1 else ''}. They're in Library.")
+            if len(done) < len(ids):
+                raise RuntimeError("Some clips didn't render; they're still in the 2K bin.")
+        return self._start("Rendering from the 2K bin", ["render"], job)
 
     @exposed
     def post_text(self, cid):
@@ -702,6 +789,8 @@ class Api:
             util.open_path(config.APP_DIR)
         elif which == "workspace":
             util.open_path(self._cfg["workspace"])
+        elif which == "game" and self._cfg.get("gameplay_dir"):
+            util.open_path(self._cfg["gameplay_dir"])
         elif which == "interview" and iid:
             util.open_path(db.get_interview(int(iid))["workdir"])
         return True

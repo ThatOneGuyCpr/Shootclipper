@@ -30,6 +30,7 @@ const ICONS = {
   play: '<path d="M7 4.5v15l12-7.5z"/>',
   pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  pad: '<path d="M7.5 8h9a4.5 4.5 0 0 1 4.3 5.8l-1 3.4a2.4 2.4 0 0 1-4.2.8L14 16h-4l-1.6 2a2.4 2.4 0 0 1-4.2-.8l-1-3.4A4.5 4.5 0 0 1 7.5 8z"/><path d="M7.5 11v3M6 12.5h3"/><circle cx="15.5" cy="11.5" r=".6"/><circle cx="17.2" cy="13.3" r=".6"/>',
 };
 function paintIcons(root = document) {
   $$("[data-ico]", root).forEach(el => { el.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[el.dataset.ico] || ""}</svg>`; });
@@ -96,6 +97,7 @@ async function refreshView() {
   if (S.view === "home") await loadHome();
   else if (S.view === "review") await loadReview();
   else if (S.view === "library") await loadLibrary();
+  else if (S.view === "bin") await loadBin();
   else if (S.view === "settings") await loadSettings();
 }
 function effectiveTheme() {
@@ -146,6 +148,7 @@ async function poll() {
   upd.hidden = !p.update || p.busy;
   if (p.update) upd.textContent = `Update to ${p.update}`;
   renderSteps();
+  setBadge("bin", p.bin || 0);
   if (p.rev !== S.rev) {
     const first = S.rev === 0;
     S.rev = p.rev;
@@ -309,8 +312,8 @@ async function loadReview(keep = false) {
 function renderClipList() {
   $("#clipList").innerHTML = R.list.length ? R.list.map(i =>
     `<div class="iv-group" title="${esc(i.title)}">${esc(i.title)}</div>` + i.clips.map(c => {
-      const chip = { approved: "ok", rendered: "ok", scheduled: "ok", posted: "", rejected: "" }[c.status];
-      const st = c.status === "suggested" ? "" : `<span class="chip ${chip || ""}">${c.status}</span>`;
+      const chip = { approved: "ok", rendered: "ok", scheduled: "ok", posted: "", rejected: "", needs_2k: "warn" }[c.status];
+      const st = c.status === "suggested" ? "" : `<span class="chip ${chip || ""}">${c.status === "needs_2k" ? "in 2K bin" : c.status}</span>`;
       return `<button class="clip ${c.id === R.cid ? "on" : ""} ${c.status}" data-cid="${c.id}"><div class="clip-title">${esc(c.title)}</div><div class="clip-meta">${stars(c.rating)}<span>${fmt(c.end - c.start)}</span>${c.timely ? '<span class="chip hot">timely</span>' : ""}${st}</div></button>`;
     }).join("")).join("") : `<div class="empty">Nothing to review yet. Clips appear here after an interview has been analyzed.</div>`;
 }
@@ -580,6 +583,7 @@ function wireReview() {
   v.onplay = v.onpause = () => { $("#playBtn .ico").dataset.ico = v.paused ? "play" : "pause"; paintIcons($("#playBtn")); if (v.paused) R.playingSel = false; };
   v.onerror = () => { if (R.d && R.d.source_url && !R.d.is_proxy) playerMessage("This file's format won't play in the built-in player. Rendering still works.", true); };
   v.onseeked = () => { $("#tcNow").textContent = fmt(v.currentTime, 1); drawTimeline(); };
+  $("#toBinBtn").onclick = async () => { await flushSave(); const m = await attempt(() => call("bin_add", R.cid)); if (m) { toast(`In the 2K bin: record ${m}`); loadReview(true); } };
   $("#gpAuto").onclick = async () => { await flushSave(); const n = await attempt(() => call("auto_match", R.cid)); if (n) { R.d.gameplay_name = n; setFraming("split", false); R.framing = "split"; toast("Matched " + n); } };
   $("#gpChoose").onclick = async () => { await flushSave(); const n = await attempt(() => call("choose_gameplay", R.cid)); if (n) { R.d.gameplay_name = n; setFraming("split", false); } };
   $("#renderBtn").onclick = async () => { await flushSave(); if (await attempt(() => call("render_clip", R.cid))) toast("Rendering. The finished clip opens here when it's done."); };
@@ -620,7 +624,7 @@ async function loadLibrary() {
     if (c.status === "rendered") actions += `<button class="btn sm" data-a="schedule" data-id="${c.id}">Schedule</button>`;
     if (c.status !== "posted") actions += `<button class="btn sm" data-a="posted" data-id="${c.id}">Mark posted</button>`;
     const views = c.status === "posted" ? `<div class="views-in"><input data-views="${c.id}" inputmode="numeric" placeholder="Views" value="${c.views || ""}"><span>views</span><button class="btn sm" data-a="unpost" data-id="${c.id}" title="Move back to To post">Undo</button></div>` : "";
-    return `<article class="card"><div class="thumb" data-video="${esc(c.video)}" data-id="${c.id}" data-iv="${c.interview_id}" style="${c.thumb ? `background-image:url('${c.thumb}')` : ""}" title="Hover to play. Click to open in Review.">${c.missing ? '<div class="gone">The video file was moved or deleted</div>' : ""}<span class="lay">${c.framing === "split" ? "2K" : c.framing === "wide" ? "Wide" : "Face"}</span><span class="len">${fmt(c.length)}</span></div><div class="card-body"><div class="card-title" title="${esc(c.title)}">${esc(c.title)}</div><div class="card-sub">${sub}</div><div class="card-actions">${actions}</div>${views}</div></article>`;
+    return `<article class="card"><div class="thumb" data-video="${esc(c.video)}" data-id="${c.id}" data-iv="${c.interview_id}"${c.source_gone ? ' data-gone="1"' : ""} style="${c.thumb ? `background-image:url('${c.thumb}')` : ""}" title="${c.source_gone ? "Hover to play. Click to open the video (its interview has been cleaned up, so it can't be re-cut in Review)." : "Hover to play. Click to open in Review."}">${c.missing ? '<div class="gone">The video file was moved or deleted</div>' : ""}<span class="lay">${c.framing === "split" ? "2K" : c.framing === "wide" ? "Wide" : "Face"}</span><span class="len">${fmt(c.length)}</span></div><div class="card-body"><div class="card-title" title="${esc(c.title)}">${esc(c.title)}</div><div class="card-sub">${sub}</div><div class="card-actions">${actions}</div>${views}</div></article>`;
   }).join("") : `<div class="empty">${empty}</div>`;
 }
 function wireLibrary() {
@@ -640,6 +644,7 @@ function wireLibrary() {
   });
   grid.onclick = async e => {
     const t = e.target.closest(".thumb");
+    if (t && t.dataset.gone) { attempt(() => call("open_clip_file", +t.dataset.id)); return; }
     if (t) { R.cid = +t.dataset.id; R.d = null; show("review"); await selectClip(+t.dataset.id); if (R.d && R.d.output_url) setMode("finished"); return; }
     const b = e.target.closest("[data-a]"); if (!b) return;
     const id = +b.dataset.id, a = b.dataset.a;
@@ -649,6 +654,62 @@ function wireLibrary() {
     else if (a === "unpost") { await attempt(() => call("unpost", id)); loadLibrary(); }
   };
   grid.addEventListener("change", e => { const i = e.target.closest("[data-views]"); if (i) attempt(() => call("set_views", +i.dataset.views, i.value), "Views saved"); });
+}
+
+// ── 2K BIN ─────────────────────────────────────────────────────────────────
+const B = { groups: [] };
+async function loadBin() {
+  const d = await attempt(() => call("bin_list"));
+  if (!d) return;
+  B.groups = d.groups;
+  const n = d.groups.reduce((a, g) => a + g.clips.length, 0);
+  $("#binIntro").textContent = n
+    ? `${n} ${n === 1 ? "clip needs" : "clips need"} a 2K match before ${n === 1 ? "it renders" : "they render"}. Record the matchup, then attach the capture, or save it in your 2K folder under the name shown and it's picked up by itself.`
+    : "Clips that need a 2K match wait here, grouped by matchup.";
+  $("#openGameBtn").hidden = !d.folder;
+  $("#binList").innerHTML = d.groups.length ? d.groups.map((g, gi) => {
+    const ids = g.clips.map(c => c.id).join(",");
+    const many = g.clips.length > 1;
+    const cap = g.capture_name
+      ? `<div class="bin-cap ok"><span class="dot"></span>Using <b>${esc(g.capture_name)}</b></div>`
+      : `<div class="bin-cap"><span class="dot"></span>No capture yet</div>`;
+    const clips = g.clips.map(c => `<li><span class="bin-clip-title" title="${esc(c.title)}">${esc(c.title)}</span><span class="bin-clip-meta">${esc(c.interview)}, ${fmt(c.length)}</span><button class="link" data-b="open" data-id="${c.id}">Review</button><button class="link" data-b="out" data-ids="${c.id}" title="Back to Review, out of the bin">Remove</button></li>`).join("");
+    return `<article class="bin-card" data-g="${gi}">
+      <header class="bin-head">
+        <h3 class="bin-matchup" data-b="rename" data-ids="${ids}" title="Click to change who the match is between">${esc(g.matchup)}</h3>
+        <span class="bin-count">${g.clips.length} ${many ? "clips" : "clip"}</span>
+      </header>
+      <p class="bin-need">Record at least <b>${fmt(g.need_seconds)}</b> of the match, ending on the winner screen. It plays at ${g.speed}x, so that covers the longest clip. Save it as <code>${esc(g.file_name)}</code> <button class="link" data-b="copyname" data-name="${esc(g.file_name)}">Copy name</button></p>
+      ${cap}
+      <ul class="bin-clips">${clips}</ul>
+      <div class="bin-actions">
+        <button class="btn" data-b="attach" data-ids="${ids}">${g.capture_name ? "Attach a different capture…" : "Attach capture…"}</button>
+        <button class="btn primary" data-b="render" data-ids="${ids}" ${g.capture_name ? "" : "disabled"}>${many ? `Render ${g.clips.length} clips` : "Render clip"}</button>
+        <button class="btn" data-b="plain" data-ids="${ids}" title="Skip the 2K footage and render the interview full screen">Render without 2K</button>
+      </div>
+    </article>`;
+  }).join("") : `<div class="empty">Nothing waiting. When Make clips picks a clip and none of your captures match it, the clip waits here with the matchup to record. You can also send a clip here from Review.</div>`;
+  $$("#binList [data-b=render], #binList [data-b=plain], #binList [data-b=attach]").forEach(b => { if (S.busy) b.disabled = true; });
+}
+function wireBin() {
+  $("#openGameBtn").onclick = () => attempt(() => call("open_folder", "game"));
+  $("#binList").onclick = async e => {
+    const b = e.target.closest("[data-b]");
+    if (!b) return;
+    const ids = (b.dataset.ids || "").split(",").filter(Boolean).map(Number);
+    const a = b.dataset.b;
+    if (a === "attach") { const n = await attempt(() => call("bin_attach", ids)); if (n) toast(`Attaching ${n}…`); }
+    else if (a === "render") attempt(() => call("bin_render", ids, true));
+    else if (a === "plain") { if (confirm("Render without 2K footage? The interview fills the whole frame.")) attempt(() => call("bin_render", ids, false)); }
+    else if (a === "out") { await attempt(() => call("bin_remove", ids), "Back in Review"); loadBin(); }
+    else if (a === "copyname") { await copy(b.dataset.name); toast("File name copied"); }
+    else if (a === "open") { R.cid = +b.dataset.id; R.d = null; show("review"); await selectClip(+b.dataset.id); }
+    else if (a === "rename") {
+      const now = b.textContent;
+      const next = prompt("Who should the 2K match be between?", now.replace(/ vs anyone$/, ""));
+      if (next && next.trim() && next.trim() !== now) { const label = await attempt(() => call("bin_matchup", ids, next.trim())); if (label) loadBin(); }
+    }
+  };
 }
 
 // ── SETTINGS ───────────────────────────────────────────────────────────────
@@ -673,6 +734,7 @@ const SETTINGS = [
   ]],
   ["2K footage", [
     { key: "gameplay_dir", label: "2K captures folder", type: "folder", hint: "Name captures after the matchup, like “Ventura vs Hogan.mp4”, or keep a folder per wrestler." },
+    { key: "no_2k_match", label: "When no capture matches", type: "select", options: [["bin", "Wait in the 2K bin for me to record it"], ["face", "Render without 2K"]], hint: "Applies to clips Make clips picks when the layout calls for 2K." },
     { key: "gameplay_speed", label: "2K speed", type: "number", unit: "x", step: "0.05", hint: "Every capture plays at this speed. The match is timed so the finish lands as the clip ends." },
     { key: "framing_mode", label: "Layout for Make clips", type: "select", options: [["split when matched", "2K on top when a capture matches"], ["alternate", "Alternate, to compare views"], ["face only", "Face only"]] },
     { key: "find_match_end", label: "Find the finish", type: "bool", hint: "Claude looks at the end of each capture once and finds the winner screen, so captures don't need trimming." },
@@ -812,7 +874,7 @@ function boot() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(document.documentElement.dataset.theme));
   $("#logBtn").onclick = () => { const d = $("#drawer"); d.hidden = !d.hidden; $("#logBtn").setAttribute("aria-expanded", String(!d.hidden)); if (!d.hidden) d.scrollTop = d.scrollHeight; drawTimeline(); };
   $("#updBtn").onclick = async () => { const m = await attempt(() => call("install_update")); if (m) toast(m); poll(); };
-  wireHome(); wireReview(); wireLibrary(); wireSettings();
+  wireHome(); wireReview(); wireLibrary(); wireBin(); wireSettings();
   showEditor(false);
   applyTheme(document.documentElement.dataset.theme || "system");
   const hash = location.hash.slice(1);

@@ -97,6 +97,8 @@ def run(cfg, log, downloads_days=None, clips_days=None, now=None):
                 continue
             if now - _finished_at(iv) < dd * DAY:
                 continue
+            if db.list_clips(iv["id"], statuses=["needs_2k"]):
+                continue        # still waiting in the 2K bin: it will need the video to render
             for f in _download_files(iv, ws):
                 freed += f.stat().st_size
                 f.unlink(missing_ok=True)

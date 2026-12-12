@@ -13,6 +13,7 @@
     <div class="mark" title="Shoot Clipper"><svg viewBox="0 0 24 24"><path d="M4 5h16v3H4zM4 10.5h10v3H4zM4 16h16v3H4z"/></svg></div>
     <button class="rail-btn" data-view="home" title="Home"><span class="ico" data-ico="home"></span><span>Home</span></button>
     <button class="rail-btn" data-view="review" title="Review"><span class="ico" data-ico="cut"></span><span>Review</span></button>
+    <button class="rail-btn" data-view="bin" title="Clips waiting for 2K footage"><span class="ico" data-ico="pad"></span><span>2K bin</span></button>
     <button class="rail-btn" data-view="library" title="Library"><span class="ico" data-ico="grid"></span><span>Library</span></button>
     <button class="rail-btn" data-view="settings" title="Settings"><span class="ico" data-ico="sliders"></span><span>Settings</span></button>
     <div class="rail-gap"></div>
@@ -144,12 +145,22 @@
             </div>
             <footer class="insp-foot" id="inspFoot" hidden>
               <button class="btn primary" id="renderBtn">Render clip</button>
+              <button class="btn" id="toBinBtn" title="Wait for a 2K capture before rendering">Send to 2K bin</button>
               <button class="btn" id="approveBtn">Approve</button>
               <button class="btn danger" id="rejectBtn">Reject</button>
             </footer>
             <div class="empty" id="inspEmpty">Clips Claude suggests show up on the left. Pick one to trim and render it.</div>
           </aside>
         </div>
+      </section>
+
+      <!-- 2K BIN -->
+      <section class="view" id="view-bin" hidden>
+        <div class="lib-top">
+          <p class="bin-intro" id="binIntro">Clips that need a 2K match before they render, grouped by matchup.</p>
+          <button class="btn" id="openGameBtn">Open 2K folder</button>
+        </div>
+        <div class="lib-scroll"><div class="bin-list" id="binList"></div></div>
       </section>
 
       <!-- LIBRARY -->

@@ -395,3 +395,26 @@ kbd + kbd { margin-left: 0; }
 .toast.err { border-left-color: var(--accent); }
 
 .nowrap { white-space: nowrap; }
+
+/* 2K bin */
+.bin-intro { flex: 1; color: var(--muted); margin: 0; max-width: 80ch; line-height: 1.5; }
+.bin-list { margin-top: 12px; display: flex; flex-direction: column; gap: 12px; max-width: 880px; padding-bottom: 20px; }
+.bin-card { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; }
+.bin-head { display: flex; align-items: baseline; gap: 12px; }
+.bin-matchup { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; cursor: text; border-bottom: 1px dashed transparent; }
+.bin-matchup:hover { border-bottom-color: var(--muted); }
+.bin-count { color: var(--muted); font-size: 12.5px; }
+.bin-need { margin: 0; color: var(--muted); line-height: 1.5; }
+.bin-need b { color: var(--text); font-weight: 600; }
+.bin-need code { white-space: nowrap; font-family: inherit; color: var(--text); background: var(--sunken, transparent); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; }
+.bin-cap { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+.bin-cap .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.bin-cap.ok .dot { background: var(--ok); }
+.bin-cap b { color: var(--text); font-weight: 600; }
+.bin-clips { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-soft, var(--line)); }
+.bin-clips li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line-soft, var(--line)); }
+.bin-clip-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bin-clip-meta { color: var(--muted); font-size: 12px; white-space: nowrap; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
+.bin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.link { background: none; border: 0; padding: 0; color: var(--accent-ink); cursor: pointer; font: inherit; font-size: 12px; }
+.link:hover { text-decoration: underline; }

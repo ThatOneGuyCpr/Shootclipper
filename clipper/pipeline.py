@@ -11,7 +11,7 @@ import traceback
 from pathlib import Path
 
 from . import (analyze, blocklist, cleanup, config, db, gameplay, ingest, jobs, news, proof, render, screen,
-               signals, transcribe, util)
+               signals, transcribe, twokbin, util)
 
 MAX_AUTO_RETRIES = 2  # Make clips retries a failed interview this many times, then skips it
 
@@ -216,20 +216,43 @@ def match_gameplay(cfg, clip, iv, data):
 
 
 def choose_layout(cfg, clip, iv, data, log):
-    """Autopilot's framing decision. Alternate mode gives you an even A/B split to compare."""
+    """Autopilot's framing decision. Alternate mode gives you an even A/B split to compare.
+    Returns "split", "face", or "bin" (the clip should have 2K, but there's no capture yet:
+    it waits in the 2K bin until you record one)."""
     mode = cfg.get("framing_mode", "alternate")
-    if mode == "face only" or clip["framing"] == "wide" or not cfg.get("gameplay_dir"):
-        return
-    game = match_gameplay(cfg, clip, iv, data)
-    if not game:
-        log(f"      no 2K match for “{clip['title']}”")
-        return
+    if mode == "face only" or clip["framing"] == "wide":
+        return "face"
     if mode == "alternate":
         done = db.list_clips(statuses=["rendered", "scheduled", "posted"])
         n_split = sum(1 for c in done if c["framing"] == "split")
         if n_split > len(done) - n_split:
-            return
-    db.update_clip(clip["id"], framing="split", gameplay=game)
+            return "face"
+    game = match_gameplay(cfg, clip, iv, data) if cfg.get("gameplay_dir") else ""
+    if game:
+        db.update_clip(clip["id"], framing="split", gameplay=game)
+        return "split"
+    if cfg.get("no_2k_match", "bin") == "bin":
+        return "bin"
+    log(f"      no 2K match for “{clip['title']}”")
+    return "face"
+
+
+def render_ready_bin(cfg, log):
+    """Render 2K-bin clips whose capture has turned up in the 2K folder since."""
+    outs = []
+    for cid in twokbin.ready(cfg):
+        c = db.get_clip(cid)
+        log(f"🎮 Found 2K footage for “{c['title']}” ({Path(c['gameplay']).name}); rendering it")
+        db.update_clip(cid, status="approved", framing="split")
+        try:
+            jobs.check()
+            outs.append(render_clip(cfg, cid, log))
+        except jobs.Cancelled:
+            raise
+        except Exception as e:
+            db.update_clip(cid, status=twokbin.STATUS)
+            log(f"✗ render failed for “{c['title']}”: {e}")
+    return outs
 
 
 def ensure_source(iv, log):
@@ -308,8 +331,12 @@ def auto_pick_and_render(cfg, iid, log):
     outs = []
     data = transcribe.load(db.get_interview(iid)["workdir"])
     for c in chosen:
+        if choose_layout(cfg, db.get_clip(c["id"]), db.get_interview(iid), data, log) == "bin":
+            twokbin.add([c["id"]])
+            log(f"🎮 “{c['title']}” needs {twokbin.matchup(db.get_clip(c['id']))} in 2K. "
+                "It's waiting in the 2K bin.")
+            continue
         db.update_clip(c["id"], status="approved")
-        choose_layout(cfg, db.get_clip(c["id"]), db.get_interview(iid), data, log)
         try:
             jobs.check()
             outs.append(render_clip(cfg, c["id"], log))
@@ -393,6 +420,7 @@ def go(cfg, log, progress=lambda p: None, step=_no_step, iid=None, ask=False):
          picking automatically. The daily run never asks.
     """
     db.init()
+    binned = render_ready_bin(cfg, log) if iid is None else []
     if iid is None:
         iid = resumable(log)
     if iid is None:
@@ -414,14 +442,16 @@ def go(cfg, log, progress=lambda p: None, step=_no_step, iid=None, ask=False):
             return []
         iid = next_source(cfg, log)
     if iid is None:
-        log("Nothing queued. Paste a link, add a file, or switch to API mode for automatic picks.")
-        return []
+        if not binned:
+            log("Nothing queued. Paste a link, add a file, or switch to API mode for automatic picks.")
+        return binned
     iv = process_interview(cfg, iid, log, progress, step)
     if iv["status"] != "analyzed":
-        return []
+        return binned
     step("render", "active")
-    outs = auto_pick_and_render(cfg, iid, log)
-    step("render", "done" if outs else "error")
+    waiting = len(twokbin.clips())
+    outs = binned + auto_pick_and_render(cfg, iid, log)
+    step("render", "done" if outs or len(twokbin.clips()) > waiting else "error")
     if outs:
         log(f"★ Done. {len(outs)} clip(s) in “Ready to post”. Review them before posting.")
     try:
