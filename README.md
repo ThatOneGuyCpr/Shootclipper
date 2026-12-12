@@ -73,7 +73,7 @@ Rules run when the app opens and after each Make clips; **Clean up now** runs th
 ## The screens
 
 - **Home**: the Make clips button with live steps (Find stories, Download, Transcribe, Pick clips, Render), found interviews, your interviews and this week's topics. **Log** in the bottom bar opens the full log.
-- **Review**: the source plays in the app. Drag the red handles on the waveform to move the start and end, or click a word in the transcript to start there (Shift-click to end there). Words light up as they're spoken. **Snap to words** tidies the edges. Captions, hashtags and layout save as you edit. **Render clip** makes the video; **Finished** shows it in a phone frame.
+- **Review**: the source plays in the app. Drag the red handles in the transcript (or on the waveform) to move the start and end; the arrow keys move a focused handle one word. Clicking a word plays from there without changing the clip. Words light up as they're spoken. **Snap to words** tidies the edges. Captions, hashtags and layout save as you edit. **Render clip** makes the video; **Finished** shows it in a phone frame.
 - **Library**: thumbnails of finished clips; hover to play. **Copy caption** copies caption and hashtags. **Schedule** assigns the next posting slot (set the same time in TikTok Studio). **Mark posted** moves it to history, where you can log views.
 - **Settings**: everything adjustable, grouped by job. The moon/sun button at the bottom left switches light and dark; by default the app follows Windows.
 

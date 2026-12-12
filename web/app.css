@@ -309,8 +309,16 @@ kbd + kbd { margin-left: 0; }
 .transcript span:hover { background: var(--accent-wash); }
 .transcript span.in { color: var(--text); }
 .transcript span.now { background: var(--accent); color: var(--on-accent); }
-.transcript span.edge-in { box-shadow: -2px 0 0 var(--accent); }
-.transcript span.edge-out { box-shadow: 2px 0 0 var(--accent); }
+.transcript { position: relative; }
+.txh { position: absolute; width: 3px; margin-left: -1.5px; background: var(--accent); border-radius: 1px; cursor: grab; touch-action: none; z-index: 2; outline: none; }
+.txh::before { content: ""; position: absolute; left: -7px; right: -7px; top: -6px; bottom: -6px; }   /* easier to grab */
+.txh::after { content: ""; position: absolute; left: -4px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
+.txh.in::after { top: -8px; }
+.txh.out::after { bottom: -8px; }
+.txh:hover::after, .txh:focus-visible::after { transform: scale(1.25); }
+.txh:focus-visible { box-shadow: 0 0 0 2px var(--accent-wash); }
+.transcript.dragging, .transcript.dragging * { cursor: grabbing !important; user-select: none; }
+.transcript.dragging span:hover { background: none; }
 
 .inspector { min-height: 0; }
 .insp-body { padding: 12px; display: flex; flex-direction: column; gap: 12px; }

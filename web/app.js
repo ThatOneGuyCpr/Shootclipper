@@ -346,10 +346,13 @@ async function selectClip(cid) {
   $("#iCard").value = c.context_card || "";
   setFraming(c.framing || "face", false);
   $("#saveNote").textContent = "";
-  $("#transcript").innerHTML = d.words.map((w, i) => `<span data-i="${i}">${esc(w.w)}</span> `).join("") || `<span class="hint">No transcript for this stretch.</span>`;
+  $("#transcript").innerHTML = d.words.length
+    ? d.words.map((w, i) => `<span data-i="${i}">${esc(w.w)}</span> `).join("")
+      + `<b class="txh in" data-h="in" tabindex="0" title="Drag to change where the clip starts (arrow keys move a word)"></b><b class="txh out" data-h="out" tabindex="0" title="Drag to change where the clip ends (arrow keys move a word)"></b>`
+    : `<span class="hint">No transcript for this stretch.</span>`;
   const partial = d.gaps && d.gaps.length > 0;
   $("#moreTranscript").hidden = !partial;
-  $("#transcriptNote").textContent = partial ? "Only the story sections are transcribed." : "Click a word to start there. Shift-click to end there.";
+  $("#transcriptNote").textContent = partial ? "Only the story sections are transcribed. Drag the red handles to trim." : "Drag the red handles to trim. Click a word to play from there.";
   $("#transcript").scrollTop = 0;
   loadSource();
   renderFinished();
@@ -411,9 +414,93 @@ function syncTimes(resetInputs = false) {
     if (inside) { if (firstIn < 0) firstIn = i; lastIn = i; }
   });
   const spans = $$("#transcript span[data-i]");
-  if (firstIn >= 0) { spans[firstIn].classList.add("edge-in"); spans[lastIn].classList.add("edge-out"); }
+  TX.first = firstIn; TX.last = lastIn;
+  placeHandles();
   if (resetInputs && firstIn >= 0) spans[firstIn].scrollIntoView({ block: "center" });
   drawTimeline();
+}
+/* Transcript trim handles: red bars at the first and last word of the clip. */
+const TX = { first: -1, last: -1, drag: null, x: 0, y: 0, raf: 0 };
+function placeHandles() {
+  const box = $("#transcript"), hIn = box.querySelector(".txh.in"), hOut = box.querySelector(".txh.out");
+  if (!hIn) return;
+  const spans = box.querySelectorAll("span[data-i]");
+  const a = spans[TX.first], b = spans[TX.last];
+  hIn.hidden = hOut.hidden = !a;
+  if (!a) return;
+  hIn.style.left = `${a.offsetLeft - 1}px`; hIn.style.top = `${a.offsetTop}px`; hIn.style.height = `${a.offsetHeight}px`;
+  hOut.style.left = `${b.offsetLeft + b.offsetWidth + 1}px`; hOut.style.top = `${b.offsetTop}px`; hOut.style.height = `${b.offsetHeight}px`;
+}
+/** The word nearest the pointer: same line first, then the closest edge on that line. */
+function wordAt(clientX, clientY, edge) {
+  const box = $("#transcript"), r = box.getBoundingClientRect();
+  const x = clientX - r.left + box.scrollLeft, y = clientY - r.top + box.scrollTop;
+  const spans = box.querySelectorAll("span[data-i]");
+  let best = -1, bestDy = Infinity, bestDx = Infinity;
+  spans.forEach((el, i) => {
+    const top = el.offsetTop, h = el.offsetHeight;
+    const dy = y < top ? top - y : y > top + h ? y - top - h : 0;
+    if (dy > bestDy + 0.5) return;
+    const ex = edge === "in" ? el.offsetLeft : el.offsetLeft + el.offsetWidth;
+    const dx = Math.abs(x - ex);
+    if (dy < bestDy - 0.5 || dx < bestDx) { best = i; bestDy = dy; bestDx = dx; }
+  });
+  return best;
+}
+function moveEdgeTo(which, i) {
+  const words = R.d.words;
+  if (which === "in") {
+    i = Math.min(i, TX.last >= 0 ? TX.last : i);
+    setRange(Math.min(Math.max(0, words[i].s - 0.1), R.end - 1), R.end, false);
+    seekTo(R.start, false);
+  } else {
+    i = Math.max(i, TX.first >= 0 ? TX.first : i);
+    setRange(R.start, Math.max(words[i].e + 0.2, R.start + 1), false);
+    seekTo(R.end, false);
+  }
+  $("#tcNow").textContent = fmt(which === "in" ? R.start : R.end, 1);
+}
+function wireTranscriptHandles() {
+  const box = $("#transcript");
+  const step = () => {                       // keep the drag going while the list scrolls under it
+    if (!TX.drag) return;
+    const r = box.getBoundingClientRect(), zone = 36;
+    const dy = TX.y < r.top + zone ? -(r.top + zone - TX.y) : TX.y > r.bottom - zone ? TX.y - (r.bottom - zone) : 0;
+    if (dy) box.scrollTop += Math.max(-18, Math.min(18, dy / 2));
+    const i = wordAt(TX.x, Math.max(r.top + 2, Math.min(r.bottom - 2, TX.y)), TX.drag);
+    if (i >= 0) moveEdgeTo(TX.drag, i);
+    TX.raf = requestAnimationFrame(step);
+  };
+  box.addEventListener("pointerdown", e => {
+    const h = e.target.closest(".txh"); if (!h || !R.d) return;
+    e.preventDefault();
+    $("#srcVideo").pause();
+    TX.drag = h.dataset.h; TX.x = e.clientX; TX.y = e.clientY;
+    h.setPointerCapture(e.pointerId);
+    box.classList.add("dragging");
+    TX.raf = requestAnimationFrame(step);
+  });
+  box.addEventListener("pointermove", e => { if (TX.drag) { TX.x = e.clientX; TX.y = e.clientY; } });
+  const end = () => {
+    if (!TX.drag) return;
+    cancelAnimationFrame(TX.raf);
+    const which = TX.drag; TX.drag = null;
+    box.classList.remove("dragging");
+    queueSave(); syncTimes(true);
+    seekTo(which === "in" ? R.start : R.end);
+  };
+  box.addEventListener("pointerup", end);
+  box.addEventListener("pointercancel", end);
+  box.addEventListener("keydown", e => {
+    const h = e.target.closest(".txh"); if (!h || !R.d) return;
+    const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (!d) return;
+    e.preventDefault(); e.stopPropagation();
+    const at = h.dataset.h === "in" ? TX.first : TX.last;
+    if (at < 0) return;
+    moveEdgeTo(h.dataset.h, clamp(at + d, 0, R.d.words.length - 1));
+    queueSave(); syncTimes(true);
+  });
+  if (window.ResizeObserver) new ResizeObserver(() => placeHandles()).observe(box);
 }
 function setRange(start, end, save = true) {
   const [w0, w1] = R.d.window;
@@ -575,13 +662,13 @@ function wireReview() {
   $("#playSelBtn").onclick = () => { setMode("source"); $("#srcVideo").pause(); togglePlay(true); };
   $("#playBtn").onclick = () => togglePlay();
   $("#moreTranscript").onclick = () => R.cid && attempt(() => call("extend_transcript", R.cid));
-  $("#transcript").onclick = e => {
+  $("#transcript").onclick = e => {      // a click plays from that word; only the handles trim
     const el = e.target.closest("span[data-i]"); if (!el || !R.d) return;
-    const w = R.d.words[+el.dataset.i];
-    if (e.shiftKey) setRange(Math.min(R.start, w.e - 1), w.e + 0.2); else setRange(Math.max(0, w.s - 0.1), Math.max(R.end, w.s + 1));
-    syncTimes(true);
-    seekTo(e.shiftKey ? R.end : R.start);
+    if (String(window.getSelection() || "").trim()) return;      // selecting text to copy
+    setMode("source");
+    seekTo(R.d.words[+el.dataset.i].s);
   };
+  wireTranscriptHandles();
   const v = $("#srcVideo");
   v.onplay = v.onpause = () => { $("#playBtn .ico").dataset.ico = v.paused ? "play" : "pause"; paintIcons($("#playBtn")); if (v.paused) R.playingSel = false; };
   v.onerror = () => { if (R.d && R.d.source_url && !R.d.is_proxy) playerMessage("This file's format won't play in the built-in player. Rendering still works.", true); };

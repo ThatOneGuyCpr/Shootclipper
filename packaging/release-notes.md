@@ -1,1 +1,2 @@
-- The 2K bin scrolls now, so you can reach every matchup when there are more than fit on screen.
+- Trim clips from the transcript. The Review transcript now has red handles on the clip's first and last word: drag them to move the start and end, and the transcript scrolls if you drag past the top or bottom. With a handle selected, the arrow keys move it one word.
+- Clicking a word in the transcript now just plays from there. It no longer moves the start of the clip.
