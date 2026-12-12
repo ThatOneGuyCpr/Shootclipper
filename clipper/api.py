@@ -31,6 +31,13 @@ CLIP_FIELDS = {"start", "end", "hook", "context_card", "caption", "hashtags", "f
 VIDEO_TYPES = ("Video files (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v)", "All files (*.*)")
 
 
+def _source_deleted(iv):
+    """True when the interview had a video file and it's gone (cleaned up or deleted by hand).
+    Queued links that haven't downloaded yet have no file, so they stay."""
+    src = iv.get("source_path") or ""
+    return bool(src) and not Path(src).exists()
+
+
 def _yt_thumb(url):
     import re
     m = re.search(r"[?&]v=([\w-]{6,})", url or "")
@@ -234,7 +241,7 @@ class Api:
             "status_label": STATUS_LABEL.get(i["status"], i["status"]),
             "clips": by_iv.get(i["id"], 0), "duration": i.get("duration") or 0,
             "topic": i.get("topic") or "", "error": i.get("error") or "", "url": i.get("url") or "",
-        } for i in rows if i["status"] != "archived"][:60]
+        } for i in rows if i["status"] != "archived" and not _source_deleted(i)][:60]
         return {
             "cfg": cfg, "has_key": bool(config.get_api_key()),
             "ffmpeg": util.have("ffmpeg") and util.have("ffprobe"),
@@ -926,6 +933,7 @@ class Api:
     def edit_data_file(self, name):
         allowed = {"names": config.NAMES_PATH, "fixes": config.FIXES_PATH,
                    "sources": config.SOURCES_PATH, "channels": config.APP_DIR / "channels.txt",
+                   "old_school": config.APP_DIR / "old_school.txt",
                    "blocked": config.APP_DIR / "blocked_channels.txt", "log": applog.path()}
         if name not in allowed:
             raise ValueError("Unknown file")

@@ -1,4 +1,8 @@
 # Interview and podcast channels the ranker should favor. One per line.
+RF Video
+Kayfabe Commentaries
+Wrestling Shoot Interviews
+WSI
 Chris Van Vliet
 Insight with Chris Van Vliet
 Inside The Ropes
@@ -8,9 +12,5 @@ Something to Wrestle
 The Kurt Angle Show
 Jim Cornette Experience
 Jim Cornette's Drive-Thru
-Wrestling Shoot Interviews
-RF Video
-Kayfabe Commentaries
 Oh You Didn't Know
 Cheap Heat
-WSI

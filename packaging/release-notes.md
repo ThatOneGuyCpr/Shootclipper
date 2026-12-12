@@ -1,2 +1,4 @@
-- Fixes the Review screen's buttons running off the edge of the panel. Render clip now has its own row, with Send to 2K bin, Approve and Reject below it.
-- Send to 2K bin is hidden for a clip that's already in the bin.
+- More old-school interviews. Every search for interviews now also looks for old shoots (RF Video, Kayfabe Commentaries, YouShoot and similar, roughly 10 to 20 years old), rotating through a list of veterans so different names come up each time. They're tagged Old school, with the year when it's known.
+- About half of found interviews are old-school by default. Change it under Settings > Make clips > Old-school interviews, and edit the names under Settings > Old-school names.
+- No single show gets more than two spots in a batch, so Chris Van Vliet can't crowd out everything else. When Make clips picks for you, it alternates between old and recent.
+- Interviews whose video was deleted no longer show under Your interviews.

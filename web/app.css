@@ -186,6 +186,7 @@ label > input, label > textarea, label > select, label > .seg, label > .nudge { 
 .chip.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .chip.hot { color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent); }
 .chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.chip.era { margin-right: 6px; color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
 .stars { color: var(--star); letter-spacing: 1px; font-size: 12px; white-space: nowrap; }
 .stars i { color: var(--line); font-style: normal; }
 

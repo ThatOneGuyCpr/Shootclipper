@@ -31,6 +31,7 @@ To use a specific video, paste its link on **Home** (or **Add files…**), choos
 
 Transcribing is the slow part: a two-hour interview takes about 40 minutes on a CPU. So before anything is downloaded, Shoot Clipper reads YouTube's own captions for the video (a couple of seconds) and has a small, cheap Claude model mark where the stories are. That does two things:
 
+- **Old shoots in the mix.** Each search also digs up old shoot interviews (RF Video, Kayfabe Commentaries, YouShoot and the like, roughly 10 to 20 years old), rotating through a list of veterans. They're tagged **Old school** in Found interviews. Settings > Make clips > Old-school interviews sets the share (a third, half or two thirds); Settings > Old-school names edits the list. No show gets more than two spots in a batch, and interviews whose video was deleted drop off Your interviews.
 - **Found interviews show what's in them.** Each one lists how many stories it holds and names the best ones, so you can choose on substance. Interviews with no real stories are dropped before you see them.
 - **Only the story sections are transcribed.** Whisper runs on those stretches (with half a minute either side) instead of the whole interview, which usually cuts the wait by well over half.
 

@@ -213,13 +213,15 @@ async function loadHome() {
   $("#foundList").innerHTML = st.picks.length ? st.picks.map(p => {
     const sc = p.screen;
     const count = sc ? `${sc.story_count} ${sc.story_count === 1 ? "story" : "stories"}, about ${Math.max(1, Math.round(sc.story_minutes))} min` : "";
-    const meta = [p.channel, views(p.views), p.topic ? `For: ${p.topic}` : ""].filter(Boolean).join(", ");
+    const old = p.era === "old_school";
+    const meta = [p.channel, views(p.views), p.topic && !old ? `For: ${p.topic}` : ""].filter(Boolean).join(", ");
+    const era = old ? `<span class="chip era">Old school${/^(19|20)\d\d$/.test(p.year || "") ? `, ${p.year}` : ""}</span>` : "";
     const stories = sc && sc.top && sc.top.length
       ? `<p class="found-stories" title="${esc(sc.stories.filter(s => s.strength >= 3).map(s => s.title).join("\n"))}"><b>${esc(count)}:</b> ${esc(sc.top.join("; "))}</p>`
       : `<p class="found-why">${esc(p.why)}${sc === null ? " (Captions couldn't be read, so its stories aren't counted.)" : ""}</p>`;
     return `<div class="found">
       <button class="found-thumb" data-watch="${esc(p.url)}" title="Watch on YouTube">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<span class="len">${fmt(p.duration || 0)}</span></button>
-      <div class="found-body"><div class="found-title" title="${esc(p.title)}">${esc(p.title)}</div><div class="found-meta">${esc(meta)}</div>${stories}</div>
+      <div class="found-body"><div class="found-title" title="${esc(p.title)}">${esc(p.title)}</div><div class="found-meta">${era}${esc(meta)}</div>${stories}</div>
       <div class="found-actions"><button class="btn sm primary" data-make="${esc(p.url)}">Make clips</button><div class="row"><button class="btn sm" data-pick="${esc(p.url)}" title="Add to Your interviews for later">Queue</button><button class="btn sm" data-dismiss="${esc(p.url)}" title="Don't suggest this again">Not this</button></div></div>
     </div>`;
   }).join("") : `<div class="empty">${cfg.analysis_mode === "api" ? "Press Make clips or Find more and Shoot Clipper searches YouTube for interviews full of stories, tied to this week's news. You pick which one becomes clips." : "Finding interviews needs API mode (Settings). In Paste mode, paste a link above."}</div>`;
@@ -726,6 +728,7 @@ const SETTINGS = [
   ]],
   ["Make clips", [
     { key: "pick_mode", label: "Choosing interviews", type: "select", options: [["ask", "Show me what it found, I pick"], ["auto", "Pick the best one automatically"]], hint: "Queued interviews always go first. The daily run always picks automatically." },
+    { key: "old_school_share", label: "Old-school interviews", type: "select", options: [["third", "About a third of finds"], ["half", "About half of finds"], ["most", "About two thirds of finds"]], hint: "Shoots and sit-downs from 10 to 20 years ago, searched by name from the Old-school names list. The rest are recent podcasts tied to the news. No show gets more than two spots in a batch." },
     { key: "auto_clips", label: "Clips per interview", type: "number", hint: "How many Make clips renders from each interview." },
     { key: "auto_min_rating", label: "Lowest rating to render", type: "number", unit: "of 5", hint: "If nothing rates this high, the single best clip is rendered." },
     { key: "proofread_captions", label: "Proofread captions", type: "bool", hint: "Before rendering, Claude checks the clip's captions for misheard names and fixes them. Well under a cent per clip." },
@@ -807,7 +810,7 @@ async function loadSettings() {
       : `<div class="set-row"><span class="lbl">Version</span><span class="ctl"><span>${esc(st.version || "unknown")}</span><button class="btn" id="installUpdate">Install update…</button></span><span class="hint">Pick the ShootClipper.zip you downloaded. Settings, your library and your lists stay as they are; the app restarts when it's done.</span></div>`;
     if (f.custom === "spend") return `<div class="set-row"><span class="lbl">Spent on Claude</span><span class="ctl"><span id="spendUse">Adding it up…</span></span><span class="hint" id="spendHint">Counted from this version on. Billing at platform.claude.com is the final word.</span></div>`;
     if (f.custom === "storage") return `<div class="set-row span"><span class="lbl">Space used</span><span class="ctl"><span id="storageUse" class="nowrap">Measuring…</span><button class="btn" id="cleanNow" title="Apply the rules below now. Old files are also cleaned when the app opens and after each Make clips.">Clean up now</button><button class="btn" id="openWs">Open folder</button></span></div>`;
-    if (f.custom === "files") return `<div class="set-row span"><span class="lbl">Lists and logs</span><span class="ctl"><button class="btn" data-file="sources">Source presets</button><button class="btn" data-file="channels">Preferred channels</button><button class="btn" data-file="blocked">Blocked channels</button><button class="btn" data-file="log">Open app log</button><button class="btn" id="copyLog" title="Copies the recent log and version details, ready to paste when something goes wrong">Copy log for support</button><button class="btn" id="openData">Open data folder</button></span></div>`;
+    if (f.custom === "files") return `<div class="set-row span"><span class="lbl">Lists and logs</span><span class="ctl"><button class="btn" data-file="sources">Source presets</button><button class="btn" data-file="channels">Preferred channels</button><button class="btn" data-file="old_school">Old-school names</button><button class="btn" data-file="blocked">Blocked channels</button><button class="btn" data-file="log">Open app log</button><button class="btn" id="copyLog" title="Copies the recent log and version details, ready to paste when something goes wrong">Copy log for support</button><button class="btn" id="openData">Open data folder</button></span></div>`;
     const v = cfg[f.key];
     let ctl = "";
     if (f.type === "bool") ctl = `<input type="checkbox" class="switch" data-key="${f.key}" ${v ? "checked" : ""}>`;

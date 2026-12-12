@@ -390,10 +390,19 @@ def queue_pick(cfg, url):
         raise ValueError("That suggestion is no longer in the list.")
     iid = ingest.add_url(cfg, p["url"], "None / unknown")
     db.update_interview(iid, title=p["title"], pick_reason=p["why"], topic=p.get("topic", ""),
-                        duration=p.get("duration") or 0)
+                        duration=p.get("duration") or 0, era=p.get("era") or "")
     if p.get("screen"):      # already screened when it was found: no need to do it again
         screen.save(db.get_interview(iid)["workdir"], dict(p["screen"], available=True))
     return iid
+
+
+def auto_choice(cfg, picks, lookback=6):
+    """The top pick of whichever era is behind its share over the last few interviews."""
+    share = news.OLD_SCHOOL_SHARE.get(cfg.get("old_school_share", "half"), news.OLD_SCHOOL_SHARE["half"])[0]
+    recent = [i.get("era") for i in db.list_interviews() if i.get("era")][:lookback]
+    want_old = sum(1 for e in recent if e == "old_school") < share * (len(recent) + 1)
+    match = [p for p in picks if (p.get("era") == "old_school") == want_old]
+    return match[0] if match else picks[0]
 
 
 def next_source(cfg, log):
@@ -407,7 +416,7 @@ def next_source(cfg, log):
     fresh = find_candidates(cfg, log)
     if not fresh:
         return None
-    p = fresh[0]
+    p = auto_choice(cfg, fresh)
     log(f"➜ Picked: {p['title']} ({p['channel']}). {p['why']}")
     return queue_pick(cfg, p["url"])
 

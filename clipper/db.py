@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS interviews (
     duration REAL DEFAULT 0, status TEXT DEFAULT 'queued',
     error TEXT DEFAULT '', speakers TEXT DEFAULT '', summary TEXT DEFAULT '',
     copyright_risk TEXT DEFAULT '', cost REAL DEFAULT 0,
-    pick_reason TEXT DEFAULT '', topic TEXT DEFAULT '', source_label TEXT DEFAULT '',
+    pick_reason TEXT DEFAULT '', topic TEXT DEFAULT '', source_label TEXT DEFAULT '', era TEXT DEFAULT '',
     created REAL
 );
 CREATE TABLE IF NOT EXISTS clips (
@@ -54,7 +54,7 @@ def init():
         c.executescript(SCHEMA)
         # light migrations for older databases
         cols = {r[1] for r in c.execute("PRAGMA table_info(interviews)")}
-        for col in ("pick_reason", "topic", "source_label"):
+        for col in ("pick_reason", "topic", "source_label", "era"):
             if col not in cols:
                 c.execute(f"ALTER TABLE interviews ADD COLUMN {col} TEXT DEFAULT ''")
         if "attempts" not in cols:

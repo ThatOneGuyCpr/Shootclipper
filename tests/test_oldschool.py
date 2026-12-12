@@ -1,0 +1,65 @@
+"""Old-school interviews in the mix, and interviews whose video is gone."""
+from clipper import db, news, pipeline
+from clipper.api import Api
+
+
+def pick(i, era="recent", channel=None, year=""):
+    return {"url": f"https://www.youtube.com/watch?v={i:011d}", "title": f"Interview {i}",
+            "channel": channel or f"Show {i}", "era": era, "year": year, "why": "w", "topic": "t"}
+
+
+def ids(picks):
+    return [int(p["url"][-11:]) for p in picks]
+
+
+def test_old_school_and_recent_take_turns():
+    picks = [pick(1), pick(2), pick(3), pick(4, "old_school"), pick(5, "old_school"), pick(6)]
+    assert ids(news.mix(picks, 0.5)) == [4, 1, 5, 2, 3, 6]
+    # A third: one old shoot, then two recent, and so on.
+    assert ids(news.mix(picks, 1 / 3)) == [4, 1, 2, 5, 3, 6]
+    # Nothing old-school found: the order is left alone.
+    assert ids(news.mix([pick(1), pick(2)], 0.5)) == [1, 2]
+
+
+def test_one_show_cannot_fill_the_list():
+    cvv = ["Chris Van Vliet", "Insight with Chris Van Vliet", "Chris Van Vliet Clips"]
+    picks = [pick(1, channel=cvv[0]), pick(2, channel=cvv[1]), pick(3, channel=cvv[2]),
+             pick(4, "old_school", channel="RF Video"), pick(5)]
+    out = ids(news.mix(picks, 0.5))
+    assert out[-1] == 3                      # the third CVV pick waits until everything else
+    assert news.host("Insight with Chris Van Vliet") == news.host("Chris Van Vliet")
+    assert news.host("Something to Wrestle Podcast") == "something to wrestle"
+
+
+def test_old_school_searches_rotate_through_the_names(cfg, monkeypatch):
+    monkeypatch.setattr(news, "_load_list", lambda name: [f"Wrestler {k}" for k in range(12)])
+    seen = []
+    for _ in range(2):
+        qs = news.old_school_queries(cfg, k=4)
+        assert len(qs) == 4
+        seen += [q for q in qs]
+    names = {q.split(" shoot")[0].split(" RF")[0].split(" Kayfabe")[0].split(" YouShoot")[0].split(" full")[0]
+             for q in seen}
+    assert len(names) == 8                   # no one searched twice in a row
+
+
+def test_auto_pick_evens_out_the_eras(cfg):
+    picks = [pick(1), pick(2, "old_school")]
+    assert ids([pipeline.auto_choice(cfg, picks)]) == [2]        # no history: start old-school
+    db.add_interview("old one")
+    db.update_interview(db.list_interviews()[0]["id"], era="old_school")
+    assert ids([pipeline.auto_choice(cfg, picks)]) == [1]        # one old already: now recent
+    cfg["old_school_share"] = "most"
+    assert ids([pipeline.auto_choice(cfg, picks)]) == [2]
+    assert ids([pipeline.auto_choice(cfg, [pick(1)])]) == [1]    # only recent finds: take it
+
+
+def test_interviews_whose_video_is_gone_leave_your_interviews(cfg, tmp_path):
+    api = Api()
+    kept, gone, queued = (db.add_interview(t) for t in ("kept", "gone", "queued"))
+    video = tmp_path / "kept.mp4"
+    video.write_bytes(b"x")
+    db.update_interview(kept, status="done", source_path=str(video))
+    db.update_interview(gone, status="done", source_path=str(tmp_path / "deleted.mp4"))
+    shown = {i["title"] for i in api.get_state()["data"]["interviews"]}
+    assert shown == {"kept", "queued"}

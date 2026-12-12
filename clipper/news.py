@@ -51,8 +51,11 @@ PICKS_SCHEMA = {
                     "topic": {"type": "string"},
                     "why": {"type": "string"},
                     "score": {"type": "integer", "minimum": 1, "maximum": 10},
+                    "era": {"type": "string", "enum": ["old_school", "recent"],
+                            "description": "old_school: recorded roughly 10+ years ago"},
+                    "year": {"type": "string", "description": "best guess at the year it was recorded, or ''"},
                 },
-                "required": ["url", "topic", "why", "score"],
+                "required": ["url", "topic", "why", "score", "era", "year"],
             },
         }
     },
@@ -60,8 +63,8 @@ PICKS_SCHEMA = {
 }
 
 SCOUT_PROMPT = """Today is {today}. You're the research desk for a TikTok channel that posts clips from
-wrestling interviews: shoot interviews, podcasts and sit-downs (Chris Van Vliet, Inside the Ropes,
-Busted Open, Talk Is Jericho, Something to Wrestle, 83 Weeks, RF Video, Kayfabe Commentaries and similar).
+wrestling interviews: old shoot interviews (RF Video, Kayfabe Commentaries, Highspots, YouShoot),
+podcasts and sit-downs (Inside the Ropes, Something to Wrestle, 83 Weeks, Chris Van Vliet and similar).
 
 Search the web for what wrestling fans are talking about THIS WEEK and in the next two weeks:
 upcoming premium live events and their main matches, returns, debuts, retirements, deaths and
@@ -85,14 +88,22 @@ RANK_PROMPT = """Today is {today}. Pick the YouTube videos most worth clipping f
 channel this week.
 
 The channel posts STORIES: anecdotes told by someone who was there (backstage fights, ribs,
-firings, road stories, run-ins with bosses, how famous moments really happened). Any era; a
-current star telling stories is as good as a legend.
+firings, road stories, run-ins with bosses, how famous moments really happened).
+
+The channel wants a real mix of eras. About {old_share} of the picks should be OLD-SCHOOL
+interviews: shoots and sit-downs recorded roughly 10 to 20 years ago (RF Video, Kayfabe
+Commentaries, Highspots, YouShoot, old radio and TV interviews and the like), where veterans
+ramble about the road, ribs, bookers and the locker room. These don't need a news hook. The
+rest can be recent podcasts and sit-downs. Don't let one show dominate: at most two picks from
+the same show or host. Judge each video's era from its title, channel and year mentions
+(re-uploads of old shoots count as old-school) and set "era" and "year" to match.
 
 What makes a strong pick, in order:
 1. Long-form storytelling: a shoot interview, podcast sit-down or career-retrospective
    conversation where the guest tells stories firsthand. Titles and channels that suggest
    "stories", "backstage", "the truth about", "career", "untold" are good signs.
-2. A connection to a person or story currently in the news (a boost, not a requirement).
+2. A connection to a person or story currently in the news (a boost for recent picks, never
+   required for old-school ones).
 3. Recognizable names, and enough length to hold several stories (20+ minutes ideal).
 Weak picks: news recap channels reading headlines, reaction videos, predictions, fantasy
 booking, panel debates, match footage, promo clips. Stronger channels: {channels}.
@@ -110,6 +121,11 @@ CANDIDATES:
 {candidates}
 
 Return up to 6 picks, best first. Use the exact URLs given."""
+
+OLD_SCHOOL_SHARE = {"third": (1 / 3, "a third"), "half": (0.5, "half"), "most": (2 / 3, "two thirds")}
+
+OLD_SCHOOL_SEARCHES = ["{name} shoot interview", "{name} RF Video shoot interview",
+                       "{name} Kayfabe Commentaries", "{name} YouShoot", "{name} full shoot interview stories"]
 
 
 def _client():
@@ -230,32 +246,38 @@ def discover(cfg, news, log):
     rules = blocklist.load()
     preferred = _load_list("channels.txt")
     done = {i["url"] for i in db.list_interviews() if i.get("url")} | dismissed()
-    cands, seen = [], set()
+    seen = set()
+    lanes = {"news": [], "old": []}
     topics = sorted(news.get("topics", []), key=lambda t: -t.get("urgency", 0))[:6]
-    log(f"   searching YouTube for {len(topics)} topics…")
+    searches = [("news", q, t["topic"], 6) for t in topics for q in t.get("youtube_queries", [])[:2]]
+    searches += [("old", q, "Old-school stories", 8) for q in old_school_queries(cfg)]
+    log(f"   searching YouTube for {len(topics)} topics and some old-school shoots…")
 
     def search():
         failed = 0
-        for t in topics:
-            for q in t.get("youtube_queries", [])[:2]:
-                try:
-                    jobs.check()
-                    for c in youtube_search(q):
-                        if c["url"] in seen or c["url"] in done:
-                            continue
-                        if blocklist.reason(c["channel"], c["title"], rules):
-                            continue
-                        if not (180 <= c["duration"] <= 3 * 3600):
-                            continue
-                        seen.add(c["url"])
-                        c["found_for"] = t["topic"]
-                        cands.append(c)
-                except jobs.Cancelled:
-                    raise
-                except Exception as e:
-                    failed += 1
-                    log(f"   search failed for '{q}': {str(e)[:80]}")
+        for lane, q, label, n in searches:
+            try:
+                jobs.check()
+                for c in youtube_search(q, n):
+                    if c["url"] in seen or c["url"] in done:
+                        continue
+                    if blocklist.reason(c["channel"], c["title"], rules):
+                        continue
+                    if not (180 <= c["duration"] <= 3 * 3600):
+                        continue
+                    seen.add(c["url"])
+                    c["found_for"] = label
+                    lanes[lane].append(c)
+            except jobs.Cancelled:
+                raise
+            except Exception as e:
+                failed += 1
+                log(f"   search failed for '{q}': {str(e)[:80]}")
+        nonlocal cands
+        cands = _alternate(lanes["news"], lanes["old"])
         return failed
+
+    cands = []
 
     # Every search failing usually means YouTube changed something: get a newer yt-dlp and retry.
     if search() and not cands and ytdlp.update(log):
@@ -265,13 +287,14 @@ def discover(cfg, news, log):
     log(f"   ranking {len(cands)} candidates…")
     lines = [f"- {c['url']} | {c['title']} | channel: {c['channel']} | "
              f"{c['duration'] // 60} min | {c['views']:,} views | found for: {c['found_for']}"
-             for c in cands[:60]]
+             for c in cands[:70]]
+    share, share_words = OLD_SCHOOL_SHARE.get(cfg.get("old_school_share", "half"), OLD_SCHOOL_SHARE["half"])
     model = cfg["model"]
     client = _client()
     result, responses = llm.structured(
         client, model=model, schema=PICKS_SCHEMA, max_tokens=2500,
         messages=[{"role": "user", "content": RANK_PROMPT.format(
-            today=dt.date.today().isoformat(), channels=", ".join(preferred[:20]) or "n/a",
+            today=dt.date.today().isoformat(), channels=", ".join(preferred[:20]) or "n/a", old_share=share_words,
             topics=topics_text(news), candidates="\n".join(lines))}])
     picks = result.get("picks", [])
     by_url = {c["url"]: c for c in cands}
@@ -281,11 +304,63 @@ def discover(cfg, news, log):
     log(f"   {len(picks)} picks, about ${cost:.3f}")
     if cfg.get("transcribe_mode", "stories") == "stories":
         picks = screen_picks(cfg, picks, log)
+    picks = mix(picks, share)
     # Keep earlier finds you haven't used or turned down; new ones go first.
     fresh = {p["url"] for p in picks}
     keep = [p for p in load_picks(cfg) if p["url"] not in fresh and p["url"] not in done]
     util.write_json(Path(cfg["workspace"]) / "picks.json", (picks + keep)[:24], indent=2)
     return picks
+
+
+def _alternate(a, b):
+    out = []
+    for i in range(max(len(a), len(b))):
+        out += a[i:i + 1] + b[i:i + 1]
+    return out
+
+
+def host(channel):
+    """One key per show, so a host's main and clips channels count as the same show."""
+    c = re.sub(r"[^a-z0-9 ]", "", (channel or "").lower())
+    if "van vliet" in c:
+        return "chris van vliet"
+    c = re.sub(r"^(insight with|the)\s+|\s+(podcast|clips|show|official|tv)$", "", c.strip())
+    return c.strip()
+
+
+def mix(picks, share, per_host=2):
+    """Order picks so old-school and recent interviews take turns at the given share, and
+    no show gets more than per_host spots before every other show has had its turn.
+    Order within each era is kept."""
+    counts, first, extra = {}, [], []
+    for p in picks:
+        k = host(p.get("channel", ""))
+        counts[k] = counts.get(k, 0) + 1
+        (first if counts[k] <= per_host else extra).append(p)
+    old = [p for p in first if p.get("era") == "old_school"]
+    new = [p for p in first if p.get("era") != "old_school"]
+    out = []
+    while old or new:
+        n_old = sum(1 for p in out if p.get("era") == "old_school")
+        want_old = n_old < share * (len(out) + 1)
+        out.append((old if (want_old and old) or not new else new).pop(0))
+    return out + extra
+
+
+def old_school_queries(cfg, k=4):
+    """A few searches for old shoots, rotating through the old-school names list so the same
+    people don't come up every time."""
+    import random
+    names = _load_list("old_school.txt")
+    if not names:
+        return []
+    state_path = Path(cfg["workspace"]) / "old_school_recent.json"
+    recent = util.read_json(state_path, [])
+    recent = recent if isinstance(recent, list) else []
+    fresh = [n for n in names if n not in recent] or names
+    chosen = random.sample(fresh, min(k, len(fresh)))
+    util.write_json(state_path, (recent + chosen)[-max(1, len(names) - k):], indent=1)
+    return [random.choice(OLD_SCHOOL_SEARCHES).format(name=n) for n in chosen]
 
 
 def screen_picks(cfg, picks, log):

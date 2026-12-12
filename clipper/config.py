@@ -60,7 +60,8 @@ DEFAULTS = {
     "screen_model": "claude-haiku-5-5",  # small model that reads captions to find the stories
     "find_match_end": True,          # find each 2K capture's winner screen instead of using the end of the file
     "speaker_tracking": True,        # on shots with several people, crop to whoever is talking
-    "no_2k_match": "bin",            # bin = wait in the 2K bin for a capture; face = render without 2K
+    "no_2k_match": "bin",              # bin = wait in the 2K bin for a capture; face = render without 2K
+    "old_school_share": "half",        # third | half | most: share of found interviews that are old shoots
     "pick_mode": "ask",              # ask = Make clips shows found interviews to choose from; auto = picks
     "cleanup_downloads_days": 7,     # delete downloaded interview videos this long after clips are made (0 = never)
     "cleanup_clips_days": 30,        # delete finished clip videos this long after rendering (0 = never)
@@ -83,7 +84,8 @@ NO_LONGER_PREFERRED = {"talk is jericho", "grilling jr", "steve austin's broken 
 
 def ensure_app_dir():
     APP_DIR.mkdir(parents=True, exist_ok=True)
-    for name in ("names.txt", "fixes.txt", "sources.json", "channels.txt", "blocked_channels.txt"):
+    for name in ("names.txt", "fixes.txt", "sources.json", "channels.txt", "blocked_channels.txt",
+                 "old_school.txt"):
         dst = APP_DIR / name
         if not dst.exists() and (BUNDLED_DATA / name).exists():
             shutil.copy(BUNDLED_DATA / name, dst)
