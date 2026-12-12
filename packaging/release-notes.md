@@ -1,2 +1,2 @@
-- **2K bin.** When a picked clip needs 2K footage and none of your captures match, it waits in the new 2K bin instead of rendering without it. Clips are grouped by matchup ("Ric Flair vs Sting, 2 clips"), with how much to record and what to name the file. Attach the recording and render, or save it in your 2K folder under that name and the next Make clips renders it by itself. From Review, Send to 2K bin adds any clip.
-- **Review only lists clips you can still work on.** Interviews whose video has been deleted drop out of Review. Their finished clips stay in Library; clicking one opens the video.
+- Fixes the Review screen's buttons running off the edge of the panel. Render clip now has its own row, with Send to 2K bin, Approve and Reject below it.
+- Send to 2K bin is hidden for a clip that's already in the bin.

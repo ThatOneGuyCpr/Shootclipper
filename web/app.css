@@ -327,8 +327,9 @@ kbd + kbd { margin-left: 0; }
 .gp-name { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .more summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 500; }
 .more[open] { display: flex; flex-direction: column; gap: 10px; }
-.insp-foot { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); flex: none; }
-.insp-foot .primary { flex: 1; }
+.insp-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); flex: none; }
+.insp-foot .btn { flex: 1 1 auto; white-space: nowrap; justify-content: center; }
+.insp-foot .primary { flex-basis: 100%; }
 
 /* ── library ────────────────────────────────────────────────────────────── */
 #view-library { display: flex; flex-direction: column; gap: 10px; }

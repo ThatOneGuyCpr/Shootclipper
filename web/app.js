@@ -328,6 +328,7 @@ async function selectClip(cid) {
   const d = await attempt(() => call("clip_detail", cid));
   if (!d || seq !== R.seq) return;   // a newer click won
   R.cid = cid; R.d = d; R.start = d.clip.start; R.end = d.clip.end;
+  $("#toBinBtn").hidden = d.clip.status === "needs_2k";
   const c = d.clip;
   showEditor(true);
   renderClipList();
@@ -583,7 +584,7 @@ function wireReview() {
   v.onplay = v.onpause = () => { $("#playBtn .ico").dataset.ico = v.paused ? "play" : "pause"; paintIcons($("#playBtn")); if (v.paused) R.playingSel = false; };
   v.onerror = () => { if (R.d && R.d.source_url && !R.d.is_proxy) playerMessage("This file's format won't play in the built-in player. Rendering still works.", true); };
   v.onseeked = () => { $("#tcNow").textContent = fmt(v.currentTime, 1); drawTimeline(); };
-  $("#toBinBtn").onclick = async () => { await flushSave(); const m = await attempt(() => call("bin_add", R.cid)); if (m) { toast(`In the 2K bin: record ${m}`); loadReview(true); } };
+  $("#toBinBtn").onclick = async () => { await flushSave(); const m = await attempt(() => call("bin_add", R.cid)); if (m) { toast(`In the 2K bin: record ${m}`); $("#toBinBtn").hidden = true; loadReview(true); } };
   $("#gpAuto").onclick = async () => { await flushSave(); const n = await attempt(() => call("auto_match", R.cid)); if (n) { R.d.gameplay_name = n; setFraming("split", false); R.framing = "split"; toast("Matched " + n); } };
   $("#gpChoose").onclick = async () => { await flushSave(); const n = await attempt(() => call("choose_gameplay", R.cid)); if (n) { R.d.gameplay_name = n; setFraming("split", false); } };
   $("#renderBtn").onclick = async () => { await flushSave(); if (await attempt(() => call("render_clip", R.cid))) toast("Rendering. The finished clip opens here when it's done."); };
