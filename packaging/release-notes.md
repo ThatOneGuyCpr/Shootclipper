@@ -1,4 +1,1 @@
-- More old-school interviews. Every search for interviews now also looks for old shoots (RF Video, Kayfabe Commentaries, YouShoot and similar, roughly 10 to 20 years old), rotating through a list of veterans so different names come up each time. They're tagged Old school, with the year when it's known.
-- About half of found interviews are old-school by default. Change it under Settings > Make clips > Old-school interviews, and edit the names under Settings > Old-school names.
-- No single show gets more than two spots in a batch, so Chris Van Vliet can't crowd out everything else. When Make clips picks for you, it alternates between old and recent.
-- Interviews whose video was deleted no longer show under Your interviews.
+- The 2K bin scrolls now, so you can reach every matchup when there are more than fit on screen.
