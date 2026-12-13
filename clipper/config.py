@@ -47,6 +47,8 @@ DEFAULTS = {
     "auto_min_rating": 4,
     "open_folder_when_done": False,
     "proofread_captions": True,      # Claude checks each clip's captions against your name list before rendering
+    "video_encoder": "auto",         # auto = graphics card when it works, cpu = always x264
+    "minute_rule": True,             # every clip over a minute (TikTok Creator Rewards only pays on 1:00+)
     "cold_open": False,              # start each clip with a two-second flash of its best moment
     "learn_from_views": True,        # tell Claude which of your posted clips did well and badly
     "posting_reminders": False,      # Windows notification when a scheduled clip's slot arrives

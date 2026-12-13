@@ -283,7 +283,7 @@ label > input, label > textarea, label > select, label > .seg, label > .nudge { 
 .clip:hover { background: var(--sunken); }
 .clip.on { background: var(--accent-wash); border-left-color: var(--accent); }
 .clip-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.clip-meta { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.clip-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
 .clip.rejected .clip-title { text-decoration: line-through; color: var(--faint); }
 
 .stage .ph .seg { margin-left: auto; }
@@ -437,3 +437,6 @@ kbd + kbd { margin-left: 0; }
 .bin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .link { background: none; border: 0; padding: 0; color: var(--accent-ink); cursor: pointer; font: inherit; font-size: 12px; }
 .link:hover { text-decoration: underline; }
+
+/* Minute rule: clip lengths under a minute */
+.clip .clip-meta .clip-len.short, #tcLen.short { color: var(--warn); font-weight: 600; }

@@ -316,7 +316,7 @@ function renderClipList() {
     `<div class="iv-group" title="${esc(i.title)}">${esc(i.title)}</div>` + i.clips.map(c => {
       const chip = { approved: "ok", rendered: "ok", scheduled: "ok", posted: "", rejected: "", needs_2k: "warn" }[c.status];
       const st = c.status === "suggested" ? "" : `<span class="chip ${chip || ""}">${c.status === "needs_2k" ? "in 2K bin" : c.status}</span>`;
-      return `<button class="clip ${c.id === R.cid ? "on" : ""} ${c.status}" data-cid="${c.id}"><div class="clip-title">${esc(c.title)}</div><div class="clip-meta">${stars(c.rating)}<span>${fmt(c.end - c.start)}</span>${c.timely ? '<span class="chip hot">timely</span>' : ""}${st}</div></button>`;
+      return `<button class="clip ${c.id === R.cid ? "on" : ""} ${c.status}" data-cid="${c.id}"><div class="clip-title">${esc(c.title)}</div><div class="clip-meta">${stars(c.rating)}<span class="clip-len ${c.short ? "short" : ""}" ${c.short ? 'title="Under a minute: TikTok won\'t pay for it"' : ""}>${fmt(c.end - c.start)}</span>${c.timely ? '<span class="chip hot">timely</span>' : ""}${c.short ? '<span class="chip warn short-chip" title="TikTok only pays for videos over a minute">under 1:00</span>' : ""}${c.repeat ? '<span class="chip" title="Retells a story you already have">repeat</span>' : ""}${st}</div></button>`;
     }).join("")).join("") : `<div class="empty">Nothing to review yet. Clips appear here after an interview has been analyzed.</div>`;
 }
 function showEditor(on) {
@@ -337,6 +337,9 @@ async function selectClip(cid) {
   $("#stageTitle").textContent = c.title;
   $("#iStars").innerHTML = stars(c.rating);
   $("#iWhy").textContent = c.why + (c.series ? ` Series: ${c.series}.` : "");
+  const rep = d.repeat;
+  $("#iRepeat").hidden = !rep;
+  $("#iRepeat").textContent = rep ? `Same story as “${rep.title}” (${rep.status === "posted" ? "already posted" : rep.status === "scheduled" ? "already scheduled" : "already made"}${rep.interview && rep.interview_id !== d.interview.id ? `, from ${rep.interview}` : ""}). Make clips won't render it on its own.` : "";
   $("#iFlags").hidden = !d.flags.length;
   $("#iFlags").textContent = d.flags.length ? "Handle with care: " + d.flags.join("; ") : "";
   $("#iSpeaker").value = c.speaker || "";
@@ -404,7 +407,23 @@ function syncTimes(resetInputs = false) {
   if (!R.d) return;
   if (resetInputs || document.activeElement !== $("#iStart")) $("#iStart").value = fmt(R.start, 1);
   if (resetInputs || document.activeElement !== $("#iEnd")) $("#iEnd").value = fmt(R.end, 1);
-  $("#tcLen").textContent = `${(R.end - R.start).toFixed(1)}s selected`;
+  const final = R.end - R.start + (R.d.extra || 0);
+  const short = R.d.minute_rule && final < 61 && ["suggested", "approved", "needs_2k"].includes(R.d.clip.status);
+  $("#tcLen").textContent = R.d.extra ? `${final.toFixed(1)}s with extras` : `${(R.end - R.start).toFixed(1)}s selected`;
+  $("#tcLen").classList.toggle("short", short);
+  $("#iShort").hidden = !short;
+  $("#iShort").textContent = short ? `The finished video runs ${fmt(final)}. TikTok only pays for videos over a minute, so drag the end handle out about ${Math.ceil(61 - final)} seconds or start earlier.` : "";
+  const item = R.list.flatMap(i => i.clips).find(c => c.id === R.cid);
+  if (item) {
+    item.start = R.start; item.end = R.end; item.short = short;
+    const len = document.querySelector(`.clip[data-cid="${R.cid}"] .clip-len`);
+    if (len) {
+      len.textContent = fmt(R.end - R.start); len.classList.toggle("short", short);
+      const chip = len.parentElement.querySelector(".short-chip");
+      if (short && !chip) len.insertAdjacentHTML("afterend", '<span class="chip warn short-chip" title="TikTok only pays for videos over a minute">under 1:00</span>');
+      if (!short && chip) chip.remove();
+    }
+  }
   const words = R.d.words;
   let firstIn = -1, lastIn = -1;
   $$("#transcript span[data-i]").forEach((el, i) => {
@@ -828,6 +847,7 @@ const SETTINGS = [
   ]],
   ["Make clips", [
     { key: "pick_mode", label: "Choosing interviews", type: "select", options: [["ask", "Show me what it found, I pick"], ["auto", "Pick the best one automatically"]], hint: "Queued interviews always go first. The daily run always picks automatically." },
+    { key: "minute_rule", label: "Keep clips over a minute", type: "bool", hint: "TikTok's Creator Rewards only pays on videos over a minute. Claude aims for 62 seconds or more, Review flags anything shorter, and Make clips won't render a short one on its own. The context card and cold open count toward the length." },
     { key: "old_school_share", label: "Old-school interviews", type: "select", options: [["third", "About a third of finds"], ["half", "About half of finds"], ["most", "About two thirds of finds"]], hint: "Shoots and sit-downs from 10 to 20 years ago, searched by name from the Old-school names list. The rest are recent podcasts tied to the news. No show gets more than two spots in a batch." },
     { key: "auto_clips", label: "Clips per interview", type: "number", hint: "How many Make clips renders from each interview." },
     { key: "auto_min_rating", label: "Lowest rating to render", type: "number", unit: "of 5", hint: "If nothing rates this high, the single best clip is rendered." },
@@ -856,7 +876,8 @@ const SETTINGS = [
     { key: "mask_swears", label: "Mask swears in captions", type: "bool", hint: "Shown as F*CK. Audio is untouched." },
     { key: "handle", label: "Channel handle", type: "text", hint: "Printed in the bar that covers source watermarks in face-only clips." },
   ]],
-  ["Transcription", [
+  ["Rendering and transcription", [
+    { key: "video_encoder", label: "Video encoding", type: "select", options: [["auto", "Graphics card when it works"], ["cpu", "Processor only"]], hint: "Checking your graphics card…" },
     { key: "transcribe_mode", label: "Transcribe", type: "select", options: [["stories", "Only the story sections (much faster)"], ["full", "The whole interview"]], hint: "Story sections come from a quick read of YouTube's captions before the download. Files you add yourself, and videos without captions, are always transcribed in full." },
     { key: "whisper_model", label: "Whisper model", type: "select", options: [["auto", "Automatic"], ["small", "small"], ["medium", "medium"], ["large-v3-turbo", "large-v3-turbo"], ["base", "base"]], hint: "Automatic uses large-v3-turbo with an NVIDIA GPU, and small on CPU." },
     { key: "device", label: "Run on", type: "select", options: [["auto", "Automatic"], ["cuda", "NVIDIA GPU"], ["cpu", "CPU"]] },
@@ -868,6 +889,7 @@ const SETTINGS = [
     { key: "posting_reminders", label: "Posting reminders", type: "bool", hint: "A Windows notification when a scheduled clip's time arrives, whether or not Shoot Clipper is open. The PC has to be on." },
     { key: "workspace", label: "Workspace folder", type: "folder", hint: "Downloads, transcripts and finished clips live here." },
     { custom: "files" },
+    { custom: "backup" },
   ]],
   ["Storage", [
     { custom: "storage" },
@@ -895,6 +917,13 @@ async function loadSpend() {
   el.textContent = `$${u.total.toFixed(2)} in ${u.month} (${u.calls} ${u.calls === 1 ? "request" : "requests"}); $${u.last_total.toFixed(2)} in ${u.last_month}`;
   if (u.by_kind.length) $("#spendHint").textContent = `${u.month}: ` + u.by_kind.map(k => `${k.kind} $${k.cost.toFixed(2)}`).join(", ") + ". Billing at platform.claude.com is the final word.";
 }
+async function loadEncoder() {
+  const sel = document.querySelector('select[data-key="video_encoder"]');
+  const hint = sel && sel.closest(".set-row").querySelector(".hint");
+  if (!hint) return;
+  const info = await attempt(() => call("encoder_info"));
+  if (info) hint.textContent = info + " The graphics card renders several times faster; if it ever fails, that render is redone on the processor.";
+}
 async function loadSettings() {
   const st = await attempt(() => call("get_state"));
   if (!st) return;
@@ -910,6 +939,7 @@ async function loadSettings() {
       : `<div class="set-row"><span class="lbl">Version</span><span class="ctl"><span>${esc(st.version || "unknown")}</span><button class="btn" id="installUpdate">Install update…</button></span><span class="hint">Pick the ShootClipper.zip you downloaded. Settings, your library and your lists stay as they are; the app restarts when it's done.</span></div>`;
     if (f.custom === "spend") return `<div class="set-row"><span class="lbl">Spent on Claude</span><span class="ctl"><span id="spendUse">Adding it up…</span></span><span class="hint" id="spendHint">Counted from this version on. Billing at platform.claude.com is the final word.</span></div>`;
     if (f.custom === "storage") return `<div class="set-row span"><span class="lbl">Space used</span><span class="ctl"><span id="storageUse" class="nowrap">Measuring…</span><button class="btn" id="cleanNow" title="Apply the rules below now. Old files are also cleaned when the app opens and after each Make clips.">Clean up now</button><button class="btn" id="openWs">Open folder</button></span></div>`;
+    if (f.custom === "backup") return `<div class="set-row span"><span class="lbl">Backup</span><span class="ctl"><button class="btn" id="backupNow">Back up now…</button><button class="btn" id="restoreBackup">Restore from a backup…</button><button class="btn" id="openBackups">Open backups folder</button></span><span class="hint">Saves your settings, lists and clip history in one file (videos aren't included, and the API key stays in Windows). A copy is also made every week in the backups folder. Restoring keeps a copy of what you had first.</span></div>`;
     if (f.custom === "files") return `<div class="set-row span"><span class="lbl">Lists and logs</span><span class="ctl"><button class="btn" data-file="sources">Source presets</button><button class="btn" data-file="channels">Preferred channels</button><button class="btn" data-file="old_school">Old-school names</button><button class="btn" data-file="blocked">Blocked channels</button><button class="btn" data-file="log">Open app log</button><button class="btn" id="copyLog" title="Copies the recent log and version details, ready to paste when something goes wrong">Copy log for support</button><button class="btn" id="openData">Open data folder</button></span></div>`;
     const v = cfg[f.key];
     let ctl = "";
@@ -926,6 +956,7 @@ async function loadSettings() {
   $("#settingsBody").innerHTML = SETTINGS.map(([title, fields]) => `<section class="panel set-group"><header class="ph"><h2>${title}</h2></header><div class="set-rows">${fields.map(row).join("")}</div></section>`).join("");
   loadStorage();
   loadSpend();
+  loadEncoder();
 }
 async function saveSetting(key, value) {
   const cfg = await attempt(() => call("save_settings", { [key]: value }), "Saved");
@@ -962,6 +993,14 @@ function wireSettings() {
     if (t.id === "installUpdate") { const m = await attempt(() => call("install_update")); if (m) toast(m); return; }
     if (t.id === "copyLog") { const txt = await attempt(() => call("support_log")); if (txt) { await copy(txt); toast("Log copied. Paste it into the chat."); } return; }
     if (t.id === "openData") return attempt(() => call("open_folder", "data"));
+    if (t.id === "openBackups") return attempt(() => call("open_folder", "backups"));
+    if (t.id === "backupNow") { const path = await attempt(() => call("backup_now")); if (path) toast("Backup saved"); return; }
+    if (t.id === "restoreBackup") {
+      if (!confirm("Replace your settings, lists and clip history with the ones in a backup? Videos aren't touched, and what you have now is saved to the backups folder first.")) return;
+      const r = await attempt(() => call("restore_backup"));
+      if (r) { toast(`Restored ${r.clips} clips from ${r.interviews} interviews`); loadSettings(); poll(); }
+      return;
+    }
     if (t.id === "keySave") { const msg = await attempt(() => call("save_key", $("#keyInput").value)); if (msg) { toast(msg); loadSettings(); } return; }
     if (t.id === "autoOn") { const m = await attempt(() => call("autopilot", true, $("#autoTime").value)); if (m) toast(m); return; }
     if (t.id === "autoOff") { const m = await attempt(() => call("autopilot", false)); if (m) toast(m); return; }

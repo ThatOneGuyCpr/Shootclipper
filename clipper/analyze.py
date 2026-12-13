@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import db, llm, signals, transcribe, util
 
-EDITORIAL = """You pick TikTok clips from pro wrestling interviews (shoot interviews, podcasts, sit-downs like
+EDITORIAL_TEMPLATE = """You pick TikTok clips from pro wrestling interviews (shoot interviews, podcasts, sit-downs like
 Chris Van Vliet or Inside the Ropes) for a wrestling TikTok channel.
 
 The channel is built on STORIES: anecdotes told by someone who was there. What wins, in order:
@@ -34,7 +34,7 @@ with a clear payoff; 3 = a decent story or an exceptional opinion; 2 or below, l
 Rules:
 - Use the transcript timestamps. start = the first word of the clip, end = the last word. Do not start mid-sentence or cut before a punchline lands.
 - Length: most clips should run 60-120 seconds; the channel's best performers tell a whole story. Go up to
-  150 seconds if the story holds, and only go under 60 for a single devastating line. Quality over quantity:
+  150 seconds if the story holds{SHORT_RULE}. Quality over quantity:
   return only clips you'd rate 3+ (roughly 3-8 per hour of footage, fewer if the material is thin),
   and never more than 12 in total: if there are more, keep the 12 best stories.
 - hook: on-screen text at the top of the video for the whole clip. Max 8 words, plain and specific, no emoji, no clickbait words like "SHOCKING". Example: "Cornette on the man who ran OVW into the ground".
@@ -48,8 +48,24 @@ Rules:
   Name the two who should fight, usually the speaker and the person they're talking about
   (Gotch roasting Enzo -> ["Simon Gotch", "Enzo Amore"]; Ventura on Hogan -> ["Jesse Ventura", "Hulk Hogan"]).
   Managers, bookers and executives count; the owner builds custom characters.
+- repeat_of: wrestlers tell their famous stories in interview after interview. If a clip is the same
+  story as one in CLIPS ALREADY MADE (the same event, even told by someone else or in other words),
+  set repeat_of to that clip's number; otherwise 0. Skip retellings unless this telling is clearly
+  better or adds something big, and rate a retelling you do include one lower.
 - series: a short tag if the clip belongs to a recurring arc (e.g. "CM Punk files", "Enzo vs Gotch", "Vince McMahon", "WCW collapse", "Montreal Screwjob"), else "".
 - Transcripts come from Whisper and mangle names. Use the right spelling in your text fields."""
+
+SHORT_OK = ", and only go under 60 for a single devastating line"
+SHORT_NEVER = (". Every clip must run at least 62 seconds: TikTok only pays creators for videos over a\n"
+               "  minute. If a great moment is shorter, widen it with the setup before it or the reaction\n"
+               "  after it; if it can't hold a minute, leave it out")
+
+
+def editorial(minute_rule=True):
+    return EDITORIAL_TEMPLATE.replace("{SHORT_RULE}", SHORT_NEVER if minute_rule else SHORT_OK)
+
+
+EDITORIAL = editorial(True)
 
 CLIP_SCHEMA = {
     "type": "object",
@@ -87,13 +103,14 @@ CLIP_SCHEMA = {
                     "why": {"type": "string", "description": "one or two sentences: the story in brief and why it works"},
                     "flags": {"type": "array", "items": {"type": "string"}},
                     "series": {"type": "string"},
+                    "repeat_of": {"type": "integer", "description": "number of the already-made clip this retells, or 0"},
                     "timely": {"type": "string", "description": "current topic this connects to, or ''"},
                     "gameplay_wrestlers": {"type": "array", "items": {"type": "string"},
                                            "description": "the two people who should fight in the 2K match shown with this clip"},
                 },
                 "required": ["title", "speaker", "start", "end", "rating", "crossover", "hook",
                              "context_card", "caption", "hashtags", "framing", "why",
-                             "flags", "series", "timely", "gameplay_wrestlers"],
+                             "flags", "series", "repeat_of", "timely", "gameplay_wrestlers"],
             },
         },
     },
@@ -185,7 +202,7 @@ def build_context(interview, data, energy, news_text="", notes=None, learn=True)
         "AUDIO ENERGY: " + signals.energy_summary(energy),
         *coverage,
         "",
-        "CLIPS ALREADY IN THE LIBRARY (for series connections; don't duplicate):",
+        "CLIPS ALREADY MADE (#number speaker: title; for series connections and repeat_of):",
         "\n".join(f"- {x}" for x in lib) if lib else "- (none yet)",
         *learned,
         "",
@@ -203,7 +220,8 @@ def _image_block(path):
     return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}}
 
 
-def run_api(interview, data, energy, contact_path, model, log, news_text="", notes=None, learn=True):
+def run_api(interview, data, energy, contact_path, model, log, news_text="", notes=None, learn=True,
+            minute_rule=True):
     client = llm.client()
     content = []
     if contact_path and Path(contact_path).exists():
@@ -212,7 +230,7 @@ def run_api(interview, data, energy, contact_path, model, log, news_text="", not
     log(f"   asking {model} for clip picks…")
     result, responses = llm.structured(
         client, model=model, schema=CLIP_SCHEMA, max_tokens=32000,
-        system=[{"type": "text", "text": EDITORIAL, "cache_control": {"type": "ephemeral"}}],
+        system=[{"type": "text", "text": editorial(minute_rule), "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": content}],
     )
     in_tok = out_tok = 0
@@ -224,12 +242,12 @@ def run_api(interview, data, energy, contact_path, model, log, news_text="", not
     return result, cost
 
 
-def build_packet(interview, data, energy, news_text=""):
+def build_packet(interview, data, energy, news_text="", minute_rule=True):
     return (
         "SHOOT CLIPPER PACKET. Reply with ONE ```json code block and nothing else, "
         "matching this JSON schema exactly:\n"
         + json.dumps(CLIP_SCHEMA, indent=1)
-        + "\n\n=== EDITORIAL BRIEF ===\n" + EDITORIAL
+        + "\n\n=== EDITORIAL BRIEF ===\n" + editorial(minute_rule)
         + "\n\n=== DATA ===\n" + build_context(interview, data, energy, news_text)
         + "\n\n(If a contact sheet image is attached, use it for framing and watermarks.)"
     )
@@ -250,6 +268,7 @@ def ingest_result(interview, data, result):
     wd = Path(interview["workdir"])
     util.write_json(wd / "analysis.json", result, indent=2)
     duration = float(data.get("duration") or 0)
+    made = db.made_ids()
     clips = []
     for c in result.get("clips", []):
         try:
@@ -271,6 +290,12 @@ def ingest_result(interview, data, result):
         c["start"], c["end"] = s, e
         if c.get("timely"):
             c["why"] = f"[Timely: {c['timely']}] " + c.get("why", "")
+        try:
+            c["repeat_of"] = int(c.get("repeat_of") or 0)
+        except (TypeError, ValueError):
+            c["repeat_of"] = 0
+        if c["repeat_of"] not in made:
+            c["repeat_of"] = 0                       # a number that isn't a made clip
         clips.append(c)
     db.clear_suggestions(interview["id"])
     db.add_clips(interview["id"], clips)

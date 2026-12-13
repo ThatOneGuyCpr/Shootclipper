@@ -1,8 +1,4 @@
-Bug fixes from a full pass over the app:
-- Re-rendering a scheduled or posted clip (say, after fixing a caption) no longer pulls it off the schedule or out of Posted. It keeps its slot and its view history.
-- A re-render no longer leaves the old video behind in Ready to post when the file name changes, and a cover frame you picked carries over to the new file.
-- Rendering a clip while its finished video is open in Review's player no longer fails on Windows.
-- Pressing Render clip while something else is running no longer moves a finished clip out of the Library.
-- The 2K bin only picks up a capture with the matchup it asked you to record. Before, a capture with just the interview's speaker in it could get used for a different match.
-- Schedule tells you when there's no free slot (no posting days set) instead of scheduling a clip with a blank time.
-- Small-window fixes: the Make clips progress steps, the Source/Finished switch, the Transcript header, the Error tag on Your interviews and the Lists and logs buttons in Settings no longer get cut off.
+- Keep clips over a minute. TikTok's Creator Rewards only pays on videos over a minute, so Claude now aims for 62 seconds or more. Review tags anything shorter ("under 1:00") and tells you how many seconds to add; the context card and cold open count toward the length. Make clips won't render a short clip on its own. Turn it off under Settings > Make clips.
+- No more repeat stories. Claude now sees the stories you've already made and marks a retelling (the same story from a different shoot) as a repeat, with a note in Review saying which clip it matches. Make clips won't render repeats on its own.
+- Faster renders on your graphics card. Renders and preview copies use your graphics card's video encoder when it passes a quick test. If it ever fails partway, that render is redone on the processor automatically. Settings > Rendering and transcription shows which one is being used, and can switch to processor only.
+- Backup and restore. Settings > Backup saves your settings, lists and clip history (views, schedule, everything except the videos) to one file, and can restore from one. A copy is also made automatically every week. Restoring saves what you had first, so it can be undone.

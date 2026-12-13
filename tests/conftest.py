@@ -44,6 +44,7 @@ def clean_state(tmp_path, monkeypatch):
             (config.APP_DIR / name).unlink()
         except OSError:
             pass
+    shutil.rmtree(config.APP_DIR / "backups", ignore_errors=True)
     db.init()
     with db._conn() as c:
         c.execute("DELETE FROM clips")
@@ -63,6 +64,7 @@ def cfg(tmp_path):
     c["workspace"] = str(tmp_path / "workspace")
     Path(c["workspace"]).mkdir()
     c["open_folder_when_done"] = False
+    c["minute_rule"] = False          # test media runs well under a minute
     config.save(c)
     return c
 

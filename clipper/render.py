@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 
-from . import config, matchend, tracking, transcribe, util
+from . import encoder, config, matchend, tracking, transcribe, util
 
 OUT_W, OUT_H, FPS = 1080, 1920, 30
 # TikTok's UI covers the bottom ~20% and a column of icons on the right,
@@ -420,14 +420,14 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
         else:
             vmap, amap = "[mv]", "[ma]"
 
-        cmd = (["ffmpeg", "-y", "-v", "error"] + inputs +
-               ["-filter_complex", ";".join(filters), "-map", vmap, "-map", amap,
-                "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high",
-                "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", "60",
-                "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                "-movflags", "+faststart", "out.mp4"])
+        def cmd(video):
+            return (["ffmpeg", "-y", "-v", "error"] + inputs +
+                    ["-filter_complex", ";".join(filters), "-map", vmap, "-map", amap,
+                     *video, "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", "60",
+                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                     "-movflags", "+faststart", "out.mp4"])
         log("      encoding…")
-        util.run(cmd, cwd=tmp)
+        encoder.run(cfg, cmd, log, cwd=tmp)
         try:
             shutil.move(str(tmp / "out.mp4"), out_path)
         except PermissionError:
@@ -438,6 +438,25 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
         return out_path
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+MINUTE = 61.0          # a little over 60, so rounding can't land a clip at 0:59.9
+
+
+def final_length(cfg, clip):
+    """How long the finished video runs: the clip plus its context card and cold open."""
+    n = float(clip["end"]) - float(clip["start"])
+    card = (clip.get("context_card") or "").strip()
+    if card and cfg.get("context_cards", False):
+        n += card_duration(card)
+    span = teaser_span(clip) if cfg.get("cold_open", False) else None
+    if span:
+        n += span[1] - span[0]
+    return n
+
+
+def too_short(cfg, clip):
+    return bool(cfg.get("minute_rule", True)) and final_length(cfg, clip) < MINUTE
 
 
 def teaser_span(clip):
@@ -467,12 +486,12 @@ def add_cold_open(cfg, interview, clip, transcript, out_path, log, game_start=No
     try:
         teaser = render_clip(quiet, interview, piece, transcript, tmp, lambda m: None)
         joined = tmp / "joined.mp4"
-        util.run(["ffmpeg", "-y", "-v", "error", "-i", str(teaser), "-i", str(out_path),
-                  "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
-                  "-map", "[v]", "-map", "[a]",
-                  "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high",
-                  "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", "60",
-                  "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(joined)])
+        encoder.run(cfg, lambda video: [
+            "ffmpeg", "-y", "-v", "error", "-i", str(teaser), "-i", str(out_path),
+            "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
+            "-map", "[v]", "-map", "[a]", *video,
+            "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", "60",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(joined)], log)
         shutil.move(str(joined), out_path)
         log(f"      cold open added ({span[1] - span[0]:.1f} s from {util.ts(span[0])})")
     finally:

@@ -66,7 +66,7 @@ def init():
         for col in ("teaser_start", "teaser_end"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} REAL DEFAULT 0")
-        for col in ("reminded", "proofed"):
+        for col in ("reminded", "proofed", "repeat_of"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} INTEGER DEFAULT 0")
 
@@ -125,7 +125,7 @@ def add_clips(iid, clips):
         _exec(
             "INSERT INTO clips (interview_id,title,start,end,hook,context_card,caption,"
             "hashtags,rating,crossover,why,flags,series,framing,gameplay_hint,speaker,created,"
-            "teaser_start,teaser_end) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "teaser_start,teaser_end,repeat_of) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (iid, c.get("title", ""), float(c["start"]), float(c["end"]),
              c.get("hook", ""), c.get("context_card", ""), c.get("caption", ""),
              " ".join(c.get("hashtags", [])) if isinstance(c.get("hashtags"), list)
@@ -134,7 +134,8 @@ def add_clips(iid, clips):
              c.get("why", ""), json.dumps(c.get("flags", [])), c.get("series", ""),
              c.get("framing", "face"), ", ".join(c.get("gameplay_wrestlers", []) or []),
              c.get("speaker", ""), time.time(),
-             float(c.get("teaser_start") or 0), float(c.get("teaser_end") or 0)))
+             float(c.get("teaser_start") or 0), float(c.get("teaser_end") or 0),
+             int(c.get("repeat_of") or 0)))
 
 
 def clear_suggestions(iid):
@@ -168,12 +169,22 @@ def list_clips(interview_id=None, statuses=None):
     return _rows(sql, args)
 
 
-def library_digest(limit=60):
-    """Short list of existing clips so Claude can spot series connections."""
-    rows = _rows("SELECT title, series FROM clips WHERE status IN "
+MADE = ("approved", "rendered", "scheduled", "posted")
+
+
+def library_digest(limit=120):
+    """Stories already made, newest first, so Claude can spot series and retellings:
+    "#12 Ric Flair: Herd wanted Flair as Spartacus (posted) [series: WCW collapse]"."""
+    rows = _rows("SELECT id, title, speaker, series, status FROM clips WHERE status IN "
                  "('approved','rendered','scheduled','posted') ORDER BY id DESC LIMIT ?",
                  (limit,))
-    return [f"{r['title']}" + (f" [series: {r['series']}]" if r["series"] else "") for r in rows]
+    return [f"#{r['id']} " + (f"{r['speaker']}: " if r["speaker"] else "") + r["title"]
+            + f" ({r['status']})" + (f" [series: {r['series']}]" if r["series"] else "") for r in rows]
+
+
+def made_ids():
+    return {r["id"] for r in _rows("SELECT id FROM clips WHERE status IN "
+                                   "('approved','rendered','scheduled','posted')")}
 
 
 def add_usage(kind, model, cost):

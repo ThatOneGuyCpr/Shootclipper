@@ -14,7 +14,7 @@ import traceback
 from pathlib import Path
 from urllib.parse import quote
 
-from . import (applog, cleanup, config, db, ingest, jobs, news, pipeline, render, signals, transcribe,
+from . import (applog, backup, encoder, cleanup, config, db, ingest, jobs, news, pipeline, render, signals, transcribe,
                remind, twokbin, updater, util, ytdlp)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,6 +79,7 @@ class Api:
         if updater.FROZEN:
             threading.Thread(target=self._check_update_bg, daemon=True).start()
         threading.Thread(target=self._cleanup_bg, daemon=True).start()
+        threading.Thread(target=lambda: backup.auto(self._log), daemon=True).start()
         threading.Thread(target=lambda: ytdlp.update_if_due(self._log), daemon=True).start()
 
     # ── internals ───────────────────────────────────────────────────────────
@@ -172,10 +173,13 @@ class Api:
             raise RuntimeError("File pickers need the desktop window.")
         import webview
         if hasattr(webview, "FileDialog"):
-            t = {"open": webview.FileDialog.OPEN, "folder": webview.FileDialog.FOLDER}[kind]
+            t = {"open": webview.FileDialog.OPEN, "folder": webview.FileDialog.FOLDER,
+                 "save": webview.FileDialog.SAVE}[kind]
         else:
-            t = {"open": webview.OPEN_DIALOG, "folder": webview.FOLDER_DIALOG}[kind]
+            t = {"open": webview.OPEN_DIALOG, "folder": webview.FOLDER_DIALOG, "save": webview.SAVE_DIALOG}[kind]
         res = self._window.create_file_dialog(t, **kw)
+        if isinstance(res, str):
+            return [res]
         return list(res) if res else []
 
     def _thumb(self, clip):
@@ -456,6 +460,9 @@ class Api:
                 "id": c["id"], "title": c["title"], "rating": c["rating"], "status": c["status"],
                 "start": c["start"], "end": c["end"], "framing": c["framing"],
                 "timely": c["why"].startswith("[Timely"),
+                # Only worth flagging while the clip can still be changed.
+                "short": c["status"] in ("suggested", "approved", "needs_2k") and render.too_short(self._cfg, c),
+                "repeat": c["status"] in ("suggested", "approved", "needs_2k") and bool(c.get("repeat_of")),
             } for c in db.list_clips(i["id"])]
             out.append({"id": i["id"], "title": i["title"], "summary": i.get("summary") or "",
                         "speakers": i.get("speakers") or "", "clips": clips})
@@ -499,7 +506,19 @@ class Api:
             "window": [w0, w1], "words": words, "peaks": peaks, "peak_rate": rate,
             "gaps": transcribe.missing(data, w0, w1) if data.get("partial") else [],
             "speed": self._cfg.get("gameplay_speed", 2.0),
+            # Seconds the context card and cold open add, so Review can show the finished length.
+            "extra": round(render.final_length(self._cfg, c) - (c["end"] - c["start"]), 2),
+            "minute_rule": bool(self._cfg.get("minute_rule", True)),
+            "repeat": self._repeat_of(c),
         }
+
+    def _repeat_of(self, c):
+        o = db.get_clip(int(c.get("repeat_of") or 0)) if c.get("repeat_of") else None
+        if not o:
+            return None
+        iv = db.get_interview(o["interview_id"]) or {}
+        return {"title": o["title"], "status": o["status"], "interview": iv.get("title", ""),
+                "interview_id": o["interview_id"]}
 
     @exposed
     def extend_transcript(self, cid):
@@ -592,9 +611,10 @@ class Api:
             self._step("preview", "active")
             self._log(f"Making a preview copy of “{iv['title']}” for the player…")
             out = Path(iv["workdir"]) / "preview_proxy.mp4"
-            util.run(["ffmpeg", "-y", "-v", "error", "-i", iv["source_path"], "-vf", "scale=-2:480",
-                      "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-g", "30",
-                      "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(out)])
+            encoder.run(self._cfg, lambda video: [
+                "ffmpeg", "-y", "-v", "error", "-i", iv["source_path"], "-vf", "scale=-2:480,format=yuv420p",
+                *video, "-g", "30", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(out)],
+                self._log, kind="preview")
             self._log("   preview copy ready")
         return self._start("Preparing preview", ["preview"], job)
 
@@ -729,6 +749,40 @@ class Api:
         return True
 
     @exposed
+    def backup_now(self):
+        """Save a backup where the user picks. Returns the path, or "" if they cancelled."""
+        picked = self._dialog("save", directory=str(Path.home() / "Documents"),
+                              save_filename=backup.default_name(), file_types=("Zip files (*.zip)",))
+        if not picked:
+            return ""
+        dest = Path(picked[0])
+        if dest.suffix.lower() != ".zip":
+            dest = dest.with_name(dest.name + ".zip")
+        backup.make(dest)
+        self._log(f"Backed up settings, lists and {len(db.list_clips())} clips to {dest}")
+        return str(dest)
+
+    @exposed
+    def restore_backup(self):
+        with self._lock:
+            if self._busy:
+                raise RuntimeError(f"{self._label} is still running. Wait for it, or press Stop, then restore.")
+        picked = self._dialog("open", directory=str(backup.folder()),
+                              file_types=("Shoot Clipper backups (*.zip)", "All files (*.*)"))
+        if not picked:
+            return None
+        res = backup.restore(picked[0])
+        self._cfg = config.load()
+        self._bump()
+        self._log(f"Restored {res['clips']} clips and {res['interviews']} interviews from {Path(picked[0]).name}. "
+                  f"What you had before is saved as {Path(res['safety']).name} in the backups folder.")
+        return res
+
+    @exposed
+    def encoder_info(self):
+        return encoder.describe(self._cfg)
+
+    @exposed
     def delete_clip(self, cid):
         """Take a rendered clip out of the Library: delete its video, caption file and cover,
         free its posting slot, and count it as rejected so it doesn't come back."""
@@ -821,6 +875,8 @@ class Api:
             util.open_path(pipeline.ready_dir(self._cfg))
         elif which == "data":
             util.open_path(config.APP_DIR)
+        elif which == "backups":
+            util.open_path(backup.folder())
         elif which == "workspace":
             util.open_path(self._cfg["workspace"])
         elif which == "game" and self._cfg.get("gameplay_dir"):

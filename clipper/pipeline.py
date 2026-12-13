@@ -163,7 +163,8 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
         contact = wd / "contact_sheet.jpg"
         result, cost = analyze.run_api(iv, data, energy, contact if contact.exists() else None,
                                        cfg["model"], log, current_news_text(cfg),
-                                       notes=screen.load(wd), learn=cfg.get("learn_from_views", True))
+                                       notes=screen.load(wd), learn=cfg.get("learn_from_views", True),
+                                       minute_rule=cfg.get("minute_rule", True))
         n = analyze.ingest_result(iv, data, result)
         if n == 0 and data.get("partial"):
             # The first pass pointed at the wrong places. Fall back to the full transcript once.
@@ -173,7 +174,8 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
             step("transcribe", "done")
             result, more = analyze.run_api(iv, data, energy, contact if contact.exists() else None,
                                            cfg["model"], log, current_news_text(cfg),
-                                           learn=cfg.get("learn_from_views", True))
+                                           learn=cfg.get("learn_from_views", True),
+                                           minute_rule=cfg.get("minute_rule", True))
             cost += more
             n = analyze.ingest_result(iv, data, result)
         db.update_interview(iid, status="analyzed", cost=(iv.get("cost") or 0) + cost, error="",
@@ -198,7 +200,8 @@ def packet_for(cfg, iid):
     wd = Path(iv["workdir"])
     data = transcribe.load(wd)
     energy = util.read_json(wd / "energy.json", {})
-    return analyze.build_packet(iv, data, energy, current_news_text(cfg)), wd / "contact_sheet.jpg"
+    return (analyze.build_packet(iv, data, energy, current_news_text(cfg), cfg.get("minute_rule", True)),
+            wd / "contact_sheet.jpg")
 
 
 def accept_pasted(cfg, iid, text):
@@ -351,7 +354,20 @@ def auto_pick_and_render(cfg, iid, log):
     # Story strength first; timeliness and crossover break ties.
     clips.sort(key=lambda c: (c["rating"], c["why"].startswith("[Timely"), c["crossover"]),
                reverse=True)
-    chosen = [c for c in clips if c["rating"] >= floor][:want] or clips[:1]
+    held = []
+    for c in clips:
+        if c.get("repeat_of"):
+            held.append(f"“{c['title']}” retells a story you already have")
+        elif render.too_short(cfg, c):
+            held.append(f"“{c['title']}” runs {util.ts(render.final_length(cfg, c))}, under a minute")
+    ok = [c for c in clips if not c.get("repeat_of") and not render.too_short(cfg, c)]
+    chosen = [c for c in ok if c["rating"] >= floor][:want] or ok[:1]
+    for h in held[:4]:
+        log(f"   not rendering {h}. It's still in Review.")
+    if not chosen:
+        log("   nothing left to render on its own. Check Review for the clips above.")
+        db.update_interview(iid, status="done")
+        return []
     outs = []
     data = transcribe.load(db.get_interview(iid)["workdir"])
     for c in chosen:
