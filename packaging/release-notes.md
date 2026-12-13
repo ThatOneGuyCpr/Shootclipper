@@ -1,2 +1,1 @@
-- Trim clips from the transcript. The Review transcript now has red handles on the clip's first and last word: drag them to move the start and end, and the transcript scrolls if you drag past the top or bottom. With a handle selected, the arrow keys move it one word.
-- Clicking a word in the transcript now just plays from there. It no longer moves the start of the clip.
+- Delete clips from the Library. Every clip you haven't posted has a Delete button: it removes the video, frees its posting slot if it was scheduled, and counts as a rejected pick, so it won't come back. Posted clips need Undo first, so their view history isn't lost by accident.

@@ -723,6 +723,27 @@ class Api:
         return True
 
     @exposed
+    def delete_clip(self, cid):
+        """Take a rendered clip out of the Library: delete its video, caption file and cover,
+        free its posting slot, and count it as rejected so it doesn't come back."""
+        c = db.get_clip(int(cid))
+        if not c:
+            return False
+        if c["status"] == "posted":
+            raise ValueError("This clip is marked as posted. Use Undo first if you want to delete it.")
+        out = c.get("output_path") or ""
+        if out:
+            p = Path(out)
+            for f in (p, p.with_suffix(".txt"), p.with_suffix(".cover.jpg")):
+                try:
+                    f.unlink(missing_ok=True)
+                except OSError as e:
+                    raise RuntimeError(f"Couldn't delete {f.name}. Is it open in another app? ({e.strerror})")
+        db.update_clip(int(cid), status="rejected", output_path="", scheduled_for="", scheduled_at="")
+        self._bump()
+        return True
+
+    @exposed
     def set_views(self, cid, views):
         db.update_clip(int(cid), views=int(str(views).replace(",", "").strip() or 0))
         return True

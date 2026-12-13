@@ -63,3 +63,30 @@ def test_interviews_whose_video_is_gone_leave_your_interviews(cfg, tmp_path):
     db.update_interview(gone, status="done", source_path=str(tmp_path / "deleted.mp4"))
     shown = {i["title"] for i in api.get_state()["data"]["interviews"]}
     assert shown == {"kept", "queued"}
+
+
+def test_deleting_a_library_clip_removes_its_files(cfg, tmp_path):
+    import pytest
+    api = Api()
+    iid = db.add_interview("Shoot")
+    db.add_clips(iid, [{"title": "Keep", "start": 0, "end": 30, "rating": 4},
+                       {"title": "Bin it", "start": 40, "end": 70, "rating": 3}])
+    keep, drop = db.list_clips(iid)
+    files = []
+    for c in (keep, drop):
+        out = tmp_path / f"clip{c['id']}.mp4"
+        for f in (out, out.with_suffix(".txt"), out.with_suffix(".cover.jpg")):
+            f.write_bytes(b"x")
+        files.append(out)
+        db.update_clip(c["id"], status="rendered", output_path=str(out))
+    db.update_clip(drop["id"], status="scheduled", scheduled_for="Mon 6 PM")
+
+    assert api.delete_clip(drop["id"])["data"] is True
+    assert not any(f.exists() for f in (files[1], files[1].with_suffix(".txt"), files[1].with_suffix(".cover.jpg")))
+    assert files[0].exists()
+    gone = db.get_clip(drop["id"])
+    assert (gone["status"], gone["output_path"], gone["scheduled_for"]) == ("rejected", "", "")
+    assert [c["title"] for c in api.library("all")["data"]["items"]] == ["Keep"]
+
+    db.update_clip(keep["id"], status="posted")
+    assert "posted" in api.delete_clip(keep["id"])["error"]

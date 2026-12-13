@@ -713,6 +713,7 @@ async function loadLibrary() {
     let actions = `<button class="btn sm" data-a="copy" data-id="${c.id}">Copy caption</button>`;
     if (c.status === "rendered") actions += `<button class="btn sm" data-a="schedule" data-id="${c.id}">Schedule</button>`;
     if (c.status !== "posted") actions += `<button class="btn sm" data-a="posted" data-id="${c.id}">Mark posted</button>`;
+    if (c.status !== "posted") actions += `<button class="btn sm danger" data-a="delete" data-id="${c.id}" title="Delete this clip's video and take it out of the Library">Delete</button>`;
     const views = c.status === "posted" ? `<div class="views-in"><input data-views="${c.id}" inputmode="numeric" placeholder="Views" value="${c.views || ""}"><span>views</span><button class="btn sm" data-a="unpost" data-id="${c.id}" title="Move back to To post">Undo</button></div>` : "";
     return `<article class="card"><div class="thumb" data-video="${esc(c.video)}" data-id="${c.id}" data-iv="${c.interview_id}"${c.source_gone ? ' data-gone="1"' : ""} style="${c.thumb ? `background-image:url('${c.thumb}')` : ""}" title="${c.source_gone ? "Hover to play. Click to open the video (its interview has been cleaned up, so it can't be re-cut in Review)." : "Hover to play. Click to open in Review."}">${c.missing ? '<div class="gone">The video file was moved or deleted</div>' : ""}<span class="lay">${c.framing === "split" ? "2K" : c.framing === "wide" ? "Wide" : "Face"}</span><span class="len">${fmt(c.length)}</span></div><div class="card-body"><div class="card-title" title="${esc(c.title)}">${esc(c.title)}</div><div class="card-sub">${sub}</div><div class="card-actions">${actions}</div>${views}</div></article>`;
   }).join("") : `<div class="empty">${empty}</div>`;
@@ -742,6 +743,12 @@ function wireLibrary() {
     else if (a === "schedule") { const slot = await attempt(() => call("schedule", id)); if (slot) { toast("Slotted for " + slot); loadLibrary(); } }
     else if (a === "posted") { await attempt(() => call("mark_posted", id), "Marked as posted"); loadLibrary(); }
     else if (a === "unpost") { await attempt(() => call("unpost", id)); loadLibrary(); }
+    else if (a === "delete") {
+      const title = b.closest(".card").querySelector(".card-title").textContent;
+      if (!confirm(`Delete “${title}”? This removes its video for good.`)) return;
+      const card = b.closest(".card");
+      if (await attempt(() => call("delete_clip", id))) { card.remove(); toast("Clip deleted"); loadLibrary(); }
+    }
   };
   grid.addEventListener("change", e => { const i = e.target.closest("[data-views]"); if (i) attempt(() => call("set_views", +i.dataset.views, i.value), "Views saved"); });
 }
