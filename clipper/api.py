@@ -566,7 +566,11 @@ class Api:
     @exposed
     def render_clip(self, cid):
         cid = int(cid)
-        db.update_clip(cid, status="approved")
+        with self._lock:
+            if self._busy:
+                raise RuntimeError(f"{self._label} is still running. Press Stop first, or wait for it.")
+        if db.get_clip(cid)["status"] not in ("rendered", "scheduled", "posted"):
+            db.update_clip(cid, status="approved")
 
         def job():
             self._step("render", "active")
@@ -707,6 +711,8 @@ class Api:
     @exposed
     def schedule(self, cid):
         slot, at = self._next_slot()
+        if not slot:
+            raise RuntimeError("No free posting slot. Pick posting days in Settings > Posting and files.")
         db.update_clip(int(cid), status="scheduled", scheduled_for=slot, scheduled_at=at, reminded=0)
         self._log(f"Slotted for {slot}. Set the same time in TikTok Studio when you upload.")
         return slot

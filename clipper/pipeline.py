@@ -300,9 +300,33 @@ def render_clip(cfg, clip_id, log):
             raise
         except Exception as e:
             log(f"      cold open skipped ({str(e)[:100]})")
-    db.update_clip(clip_id, status="rendered", output_path=str(out))
+    _replace_old_output(clip_id, clip.get("output_path") or "", out)
+    # A re-render of a scheduled or posted clip keeps its slot and history.
+    keep = clip["status"] if clip["status"] in ("scheduled", "posted") else "rendered"
+    db.update_clip(clip_id, status=keep, output_path=str(out))
     log(f"   saved {out.name}")
     return out
+
+
+def _replace_old_output(clip_id, old, new):
+    """After a re-render under a different file name, remove the old video and caption file
+    and carry the chosen cover over, so Ready to post doesn't collect stale copies."""
+    if not old or Path(old).resolve() == Path(new).resolve():
+        return
+    old = Path(old)
+    cover = old.with_suffix(".cover.jpg")
+    if cover.exists():
+        try:
+            dst = Path(new).with_suffix(".cover.jpg")
+            cover.replace(dst)
+            db.update_clip(clip_id, cover=str(dst))
+        except OSError:
+            pass
+    for f in (old, old.with_suffix(".txt")):
+        try:
+            f.unlink(missing_ok=True)
+        except OSError:
+            pass        # open somewhere; it's only a stale copy
 
 
 def render_approved(cfg, log, interview_id=None):

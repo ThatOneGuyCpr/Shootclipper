@@ -123,7 +123,7 @@ def ensure_model(name, log, progress=None):
         dest.mkdir(parents=True, exist_ok=True)
         done = threading.Event()
 
-        def watch():
+        def watch(done=done):
             while not done.wait(3):
                 mb = _folder_mb(dest)
                 if progress:

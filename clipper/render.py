@@ -10,6 +10,7 @@ import json
 import re
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -427,7 +428,12 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
                 "-movflags", "+faststart", "out.mp4"])
         log("      encoding…")
         util.run(cmd, cwd=tmp)
-        shutil.move(str(tmp / "out.mp4"), out_path)
+        try:
+            shutil.move(str(tmp / "out.mp4"), out_path)
+        except PermissionError:
+            # The old render is open in a player (Windows won't overwrite it): save alongside.
+            out_path = out_path.with_name(f"{out_path.stem}_{int(time.time())}.mp4")
+            shutil.move(str(tmp / "out.mp4"), out_path)
         out_path.with_suffix(".txt").write_text(post_text(clip), encoding="utf-8")
         return out_path
     finally:

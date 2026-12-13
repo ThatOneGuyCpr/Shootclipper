@@ -676,7 +676,13 @@ function wireReview() {
   $("#toBinBtn").onclick = async () => { await flushSave(); const m = await attempt(() => call("bin_add", R.cid)); if (m) { toast(`In the 2K bin: record ${m}`); $("#toBinBtn").hidden = true; loadReview(true); } };
   $("#gpAuto").onclick = async () => { await flushSave(); const n = await attempt(() => call("auto_match", R.cid)); if (n) { R.d.gameplay_name = n; setFraming("split", false); R.framing = "split"; toast("Matched " + n); } };
   $("#gpChoose").onclick = async () => { await flushSave(); const n = await attempt(() => call("choose_gameplay", R.cid)); if (n) { R.d.gameplay_name = n; setFraming("split", false); } };
-  $("#renderBtn").onclick = async () => { await flushSave(); if (await attempt(() => call("render_clip", R.cid))) toast("Rendering. The finished clip opens here when it's done."); };
+  $("#renderBtn").onclick = async () => {
+    await flushSave();
+    // Let go of the old render so Windows lets the new one replace it.
+    const o = $("#outVideo"); o.pause(); o.removeAttribute("src"); o.load(); delete o.dataset.url;
+    if (await attempt(() => call("render_clip", R.cid))) toast("Rendering. The finished clip opens here when it's done.");
+    else renderFinished();
+  };
   $("#approveBtn").onclick = async () => { await flushSave(); await attempt(() => call("set_clip_status", R.cid, "approved"), "Approved"); };
   $("#rejectBtn").onclick = async () => { await flushSave(); await attempt(() => call("set_clip_status", R.cid, "rejected")); };
   $("#renderApprovedBtn").onclick = () => attempt(() => call("render_approved"));
