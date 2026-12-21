@@ -148,3 +148,72 @@ def test_weekly_backup_keeps_the_last_four(cfg, monkeypatch):
     assert made and made.exists()
     assert len(list(d.glob("Weekly *.zip"))) == 4
     assert backup.auto() is None                             # not again within the week
+
+
+# ── 2K matching only uses the clip's own matchup ─────────────────────────────
+
+def _game(tmp_path, *files):
+    d = tmp_path / "2K"
+    d.mkdir(exist_ok=True)
+    for f in files:
+        (d / f).write_bytes(b"x")
+    return str(d)
+
+
+def test_a_name_mentioned_in_the_story_doesnt_pull_in_a_capture(cfg, tmp_path, monkeypatch):
+    from clipper import config, gameplay
+    monkeypatch.setattr(config, "load_names", lambda: ["Erick Rowan", "Randy Orton", "Mick Foley", "Bray Wyatt"])
+    folder = _game(tmp_path, "Mick Foley vs Randy Orton.mp4")
+    rowan = {"id": 1, "speaker": "Erick Rowan", "gameplay_hint": "Erick Rowan, Bray Wyatt"}
+    story = "so Orton comes up to me and Foley is there too"
+    assert gameplay.pick(folder, rowan, {}, story) == ""
+    # No matchup from Claude: the speaker has to be in it.
+    assert gameplay.pick(folder, dict(rowan, gameplay_hint=""), {}, story) == ""
+    _game(tmp_path, "Erick Rowan vs Bray Wyatt.mp4", "Erick Rowan vs Braun Strowman.mp4")
+    assert gameplay.pick(folder, rowan).endswith("Erick Rowan vs Bray Wyatt.mp4")
+    assert gameplay.pick(folder, dict(rowan, gameplay_hint="")) != ""          # Rowan vs anyone
+
+
+def test_a_shared_last_name_isnt_enough(cfg, tmp_path, monkeypatch):
+    from clipper import config, gameplay
+    monkeypatch.setattr(config, "load_names", lambda: ["Randy Orton", "Bob Orton", "Roddy Piper", "Mick Foley"])
+    folder = _game(tmp_path, "Orton vs Foley.mp4", "Randy Orton vs Mick Foley.mp4")
+    bob = {"id": 2, "gameplay_hint": "Bob Orton, Roddy Piper"}
+    assert gameplay.pick(folder, bob) == ""
+    randy = {"id": 3, "gameplay_hint": "Randy Orton, Mick Foley"}
+    assert gameplay.pick(folder, randy).endswith("Randy Orton vs Mick Foley.mp4")
+    # Foley's last name is his alone, so "Orton vs Foley" still isn't Randy (Orton is shared).
+    assert gameplay.siblings(folder, gameplay.pick(folder, randy), randy) == []
+
+
+def test_make_clips_sends_an_unmatched_clip_to_the_bin(cfg, tmp_path, monkeypatch):
+    from clipper import config
+    monkeypatch.setattr(config, "load_names", lambda: ["Erick Rowan", "Randy Orton", "Mick Foley"])
+    cfg["gameplay_dir"] = _game(tmp_path, "Mick Foley vs Randy Orton.mp4")
+    cfg["framing_mode"] = "split when matched"
+    iid = db.add_interview("CVV with Rowan", workdir=str(tmp_path))
+    c = clip(iid, "Rowan on the Wyatt Family", 0, 90, speaker="Erick Rowan")
+    db.update_clip(c["id"], gameplay_hint="Erick Rowan, Randy Orton")
+    data = {"segments": [{"start": 0, "end": 90, "text": "Foley and Orton", "words": []}]}
+    assert pipeline.choose_layout(cfg, db.get_clip(c["id"]), db.get_interview(iid), data, print) == "bin"
+
+
+def test_library_flags_a_finished_clip_with_the_wrong_2k(cfg, tmp_path, monkeypatch):
+    from clipper import config
+    from clipper.api import Api
+    monkeypatch.setattr(config, "load_names", lambda: ["Erick Rowan", "Randy Orton", "Mick Foley", "Bray Wyatt"])
+    folder = _game(tmp_path, "Mick Foley vs Randy Orton.mp4")
+    api = Api()
+    api._cfg["gameplay_dir"] = folder
+    iid = db.add_interview("CVV with Rowan")
+    wrong = clip(iid, "Rowan story", 0, 90, speaker="Erick Rowan")
+    mine = clip(iid, "Picked by hand", 100, 190, speaker="Erick Rowan")
+    right = clip(iid, "Foley story", 200, 290, speaker="Mick Foley")
+    out = tmp_path / "o.mp4"; out.write_bytes(b"x")
+    cap = str(Path(folder) / "Mick Foley vs Randy Orton.mp4")
+    for c, hint, pinned in ((wrong, "Erick Rowan, Bray Wyatt", 0), (mine, "Erick Rowan, Bray Wyatt", 1),
+                            (right, "Mick Foley, Randy Orton", 0)):
+        db.update_clip(c["id"], status="scheduled", output_path=str(out), framing="split", gameplay=cap,
+                       gameplay_hint=hint, gameplay_pinned=pinned)
+    items = {i["title"]: i["game_off"] for i in api.library("all")["data"]["items"]}
+    assert items == {"Rowan story": "Erick Rowan vs Bray Wyatt", "Picked by hand": "", "Foley story": ""}

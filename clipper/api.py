@@ -14,7 +14,8 @@ import traceback
 from pathlib import Path
 from urllib.parse import quote
 
-from . import (applog, backup, encoder, cleanup, config, db, ingest, jobs, news, pipeline, render, signals, transcribe,
+from . import (applog, backup, encoder, cleanup, config, db, gameplay, ingest, jobs, news, pipeline, render, signals,
+               transcribe,
                remind, twokbin, updater, util, ytdlp)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -510,7 +511,17 @@ class Api:
             "extra": round(render.final_length(self._cfg, c) - (c["end"] - c["start"]), 2),
             "minute_rule": bool(self._cfg.get("minute_rule", True)),
             "repeat": self._repeat_of(c),
+            "game_off": self._game_off(c),
         }
+
+    def _game_off(self, c):
+        """The matchup a finished clip's 2K should have shown, when its capture doesn't have it
+        (renders from before matching got strict). Captures you picked yourself are left alone."""
+        if c.get("framing") != "split" or not c.get("gameplay") or c.get("gameplay_pinned"):
+            return ""
+        if gameplay.fits(self._cfg.get("gameplay_dir", ""), c, c["gameplay"]):
+            return ""
+        return twokbin.matchup(c)
 
     def _repeat_of(self, c):
         o = db.get_clip(int(c.get("repeat_of") or 0)) if c.get("repeat_of") else None
@@ -570,7 +581,7 @@ class Api:
         g = pipeline.match_gameplay(self._cfg, c, iv, transcribe.load(iv["workdir"]))
         if not g:
             raise RuntimeError("No capture matched. Name files after the matchup, like “Ventura vs Hogan.mp4”.")
-        db.update_clip(int(cid), gameplay=g, framing="split")
+        db.update_clip(int(cid), gameplay=g, framing="split", gameplay_pinned=0)
         return Path(g).name
 
     @exposed
@@ -579,7 +590,7 @@ class Api:
                              directory=self._cfg.get("gameplay_dir") or "")
         if not files:
             return ""
-        db.update_clip(int(cid), gameplay=files[0], framing="split")
+        db.update_clip(int(cid), gameplay=files[0], framing="split", gameplay_pinned=1)
         return Path(files[0]).name
 
     @exposed
@@ -635,6 +646,7 @@ class Api:
             "caption": c["caption"], "thumb": self._thumb(c), "video": self._media(c["output_path"]),
             "missing": not (c["output_path"] and Path(c["output_path"]).exists()),
             "source_gone": not self._source_exists(c["interview_id"]),
+            "game_off": self._game_off(c),
         } for c in clips]
         every = db.list_clips(statuses=["rendered", "scheduled", "posted"])
         banked = sum(1 for c in every if c["status"] != "posted")

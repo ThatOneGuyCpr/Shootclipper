@@ -3,8 +3,8 @@
 Works with either layout in the 2K folder:
   2K\\Ventura vs Hogan.mp4          (names in the filename)
   2K\\Jim Cornette\\vs HBK.mp4       (subfolder per wrestler)
-Nicknames from names.txt count ("Shawn Michaels = HBK"), as do distinctive last names.
-A capture that has BOTH people in the story beats one that has only one of them.
+Nicknames from names.txt count ("Shawn Michaels = HBK"), as do last names nobody else shares.
+A capture is used only when it has everyone in the clip's matchup.
 """
 import hashlib
 import re
@@ -28,88 +28,70 @@ def library(folder):
     return [p for p in root.rglob("*") if p.suffix.lower() in VIDEO_EXT]
 
 
-def keys_for(name, aliases):
-    """Strings that identify this person in a filename."""
+def keys_for(name, aliases, names=None):
+    """Strings that identify this person in a filename. A last name on its own counts only when
+    nobody else in names.txt shares it (Randy and Bob Orton, the Harts, the Rhodes family)."""
     keys = [name] + aliases.get(name, [])
-    last = name.split()[-1] if name.split() else ""
+    parts = name.split()
+    last = parts[-1] if parts else ""
     if len(last) >= 5:
-        keys.append(last)
+        others = names if names is not None else config.load_names()
+        shared = any(o != name and o.split() and o.split()[-1].lower() == last.lower() for o in others)
+        if not shared:
+            keys.append(last)
     return [_norm(k) for k in keys if k]
 
 
-def wanted_names(clip, interview, clip_text):
-    """Who should appear: Claude's pick first, then names said in the clip, then the speaker."""
-    out = []
-    for n in (clip.get("gameplay_hint") or "").split(","):
-        if n.strip():
-            out.append(n.strip())
-    low = _norm(clip_text)
-    aliases = config.load_aliases()
-    names = [n for n in config.load_names() if len(n.split()) >= 2]
-    firsts = {}
-    for n in names:
-        firsts.setdefault(n.split()[0].lower(), []).append(n)
-    for n in names:
-        parts = n.split()
-        said = (_norm(n) in low
-                or any(_norm(a) in low for a in aliases.get(n, []) if len(a) >= 3)
-                or (len(parts[-1]) >= 5 and _norm(parts[-1]) in low)
-                or (len(parts[0]) >= 4 and len(firsts[parts[0].lower()]) == 1 and _norm(parts[0]) in low))
-        if said and n not in out:
-            out.append(n)
-    for n in [clip.get("speaker", "")] + (interview.get("speakers") or "").split(","):
-        if n and n.strip() and n.strip() not in out:
-            out.append(n.strip())
-    return out
+def matchup_names(clip):
+    """Who has to be in the capture: the two wrestlers Claude picked for this clip, or the
+    speaker when it picked none. Names that only come up in the story don't count, or a
+    Rowan story that mentions Orton would get Foley vs Orton."""
+    out = [n.strip() for n in (clip.get("gameplay_hint") or "").split(",") if n.strip()]
+    if not out and (clip.get("speaker") or "").strip():
+        out = [clip["speaker"].strip()]
+    return out[:2]
 
 
-def pick(folder, clip, interview, clip_text):
-    """Return the best matching capture path, or '' if nothing fits."""
+def _matches(folder, clip):
     files = library(folder)
-    if not files:
-        return ""
-    root = Path(folder)
-    aliases = config.load_aliases()
-    wanted = wanted_names(clip, interview, clip_text)[:4]
-    if not wanted:
-        return ""
-    scored = []
-    for f in files:
-        hay = _norm(str(f.relative_to(root)))
-        score = 0
-        for rank, name in enumerate(wanted):
-            if any(k in hay for k in keys_for(name, aliases)):
-                score += 10 - rank          # earlier (more relevant) names weigh more
-        if score:
-            scored.append((score, f))
-    if not scored:
-        return ""
-    best = max(s for s, _ in scored)
-    top = sorted(f for s, f in scored if s == best)
-    # Rotate between equally good captures so a repeat matchup doesn't reuse one file.
-    h = int(hashlib.md5(str(clip.get("id", 0)).encode()).hexdigest(), 16)
-    return str(top[h % len(top)])
-
-
-def siblings(folder, primary, clip, interview, clip_text):
-    """Other captures of the same matchup as `primary` (same set of people in the name).
-    Used to fill time before the finish when one capture is too short at the chosen speed."""
-    files = library(folder)
-    if not files or not primary:
+    want = matchup_names(clip)
+    if not files or not want:
         return []
     root = Path(folder)
     aliases = config.load_aliases()
-    wanted = wanted_names(clip, interview, clip_text)[:4]
+    names = config.load_names()
+    keys = [keys_for(n, aliases, names) for n in want]
+    return sorted(f for f in files
+                  if all(any(k in _norm(str(f.relative_to(root))) for k in ks) for ks in keys))
 
-    def signature(f):
-        try:
-            hay = _norm(str(Path(f).relative_to(root)))
-        except ValueError:
-            hay = _norm(Path(f).name)
-        return frozenset(n for n in wanted if any(k in hay for k in keys_for(n, aliases)))
 
-    sig = signature(primary)
-    if not sig:
+def fits(folder, clip, path):
+    """Whether this capture's name has everyone in the clip's matchup."""
+    want = matchup_names(clip)
+    if not path or not want:
+        return True
+    try:
+        hay = _norm(str(Path(path).relative_to(Path(folder))))
+    except ValueError:
+        hay = _norm(Path(path).name)
+    aliases, names = config.load_aliases(), config.load_names()
+    return all(any(k in hay for k in keys_for(n, aliases, names)) for n in want)
+
+
+def pick(folder, clip, interview=None, clip_text=""):
+    """The capture to use, or '' if none has everyone in the clip's matchup."""
+    hits = _matches(folder, clip)
+    if not hits:
+        return ""
+    # Rotate between captures of the same matchup so a repeat doesn't reuse one file.
+    h = int(hashlib.md5(str(clip.get("id", 0)).encode()).hexdigest(), 16)
+    return str(hits[h % len(hits)])
+
+
+def siblings(folder, primary, clip, interview=None, clip_text=""):
+    """Other captures of the same matchup as `primary`. Used to fill time before the finish
+    when one capture is too short at the chosen speed."""
+    if not primary:
         return []
     here = Path(primary).resolve()
-    return [str(f) for f in sorted(files) if f.resolve() != here and signature(f) == sig]
+    return [str(f) for f in _matches(folder, clip) if f.resolve() != here]

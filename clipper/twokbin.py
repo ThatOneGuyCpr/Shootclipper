@@ -10,17 +10,14 @@ import re
 import shutil
 from pathlib import Path
 
-from . import db, gameplay, transcribe
+from . import db, gameplay
 
 STATUS = "needs_2k"
 
 
 def names(clip):
     """Who should be in the match: Claude's two picks, else the speaker."""
-    out = [n.strip() for n in (clip.get("gameplay_hint") or "").split(",") if n.strip()]
-    if not out and clip.get("speaker"):
-        out = [clip["speaker"].strip()]
-    return out[:2]
+    return gameplay.matchup_names(clip)
 
 
 def matchup(clip):
@@ -49,33 +46,7 @@ def capture_for(cfg, clip):
     attached = clip.get("gameplay") or ""
     if attached and Path(attached).exists():
         return attached
-    want = names(clip)
-    if want:
-        return _capture_with(cfg.get("gameplay_dir", ""), want, clip)
-    iv = db.get_interview(clip["interview_id"])
-    data = transcribe.load(iv["workdir"]) if iv else None
-    text = transcribe.text_between(data, clip["start"], clip["end"]) if data else ""
-    return gameplay.pick(cfg.get("gameplay_dir", ""), clip, iv or {}, text)
-
-
-def _capture_with(folder, want, clip):
-    """A capture whose name has everyone in the bin's matchup. Looser matching (the speaker,
-    anyone mentioned) would quietly render a different match than the one you were asked
-    to record."""
-    files = gameplay.library(folder)
-    if not files:
-        return ""
-    from . import config
-    aliases = config.load_aliases()
-    root = Path(folder)
-    keys = [gameplay.keys_for(n, aliases) for n in want]
-    hits = sorted(f for f in files
-                  if all(any(k in gameplay._norm(str(f.relative_to(root))) for k in ks) for ks in keys))
-    if not hits:
-        return ""
-    import hashlib
-    h = int(hashlib.md5(str(clip.get("id", 0)).encode()).hexdigest(), 16)
-    return str(hits[h % len(hits)])
+    return gameplay.pick(cfg.get("gameplay_dir", ""), clip)
 
 
 def groups(cfg):

@@ -66,7 +66,7 @@ def init():
         for col in ("teaser_start", "teaser_end"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} REAL DEFAULT 0")
-        for col in ("reminded", "proofed", "repeat_of"):
+        for col in ("reminded", "proofed", "repeat_of", "gameplay_pinned"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} INTEGER DEFAULT 0")
 

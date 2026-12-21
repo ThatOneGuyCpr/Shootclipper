@@ -337,6 +337,8 @@ async function selectClip(cid) {
   $("#stageTitle").textContent = c.title;
   $("#iStars").innerHTML = stars(c.rating);
   $("#iWhy").textContent = c.why + (c.series ? ` Series: ${c.series}.` : "");
+  $("#iGame").hidden = !d.game_off;
+  $("#iGame").textContent = d.game_off ? `This clip's 2K (${d.gameplay_name}) doesn't match its story, which calls for ${d.game_off}. Pick another capture or switch to Face only, then Render clip.` : "";
   const rep = d.repeat;
   $("#iRepeat").hidden = !rep;
   $("#iRepeat").textContent = rep ? `Same story as “${rep.title}” (${rep.status === "posted" ? "already posted" : rep.status === "scheduled" ? "already scheduled" : "already made"}${rep.interview && rep.interview_id !== d.interview.id ? `, from ${rep.interview}` : ""}). Make clips won't render it on its own.` : "";
@@ -740,7 +742,7 @@ async function loadLibrary() {
     if (c.status !== "posted") actions += `<button class="btn sm" data-a="posted" data-id="${c.id}">Mark posted</button>`;
     if (c.status !== "posted") actions += `<button class="btn sm danger" data-a="delete" data-id="${c.id}" title="Delete this clip's video and take it out of the Library">Delete</button>`;
     const views = c.status === "posted" ? `<div class="views-in"><input data-views="${c.id}" inputmode="numeric" placeholder="Views" value="${c.views || ""}"><span>views</span><button class="btn sm" data-a="unpost" data-id="${c.id}" title="Move back to To post">Undo</button></div>` : "";
-    return `<article class="card"><div class="thumb" data-video="${esc(c.video)}" data-id="${c.id}" data-iv="${c.interview_id}"${c.source_gone ? ' data-gone="1"' : ""} style="${c.thumb ? `background-image:url('${c.thumb}')` : ""}" title="${c.source_gone ? "Hover to play. Click to open the video (its interview has been cleaned up, so it can't be re-cut in Review)." : "Hover to play. Click to open in Review."}">${c.missing ? '<div class="gone">The video file was moved or deleted</div>' : ""}<span class="lay">${c.framing === "split" ? "2K" : c.framing === "wide" ? "Wide" : "Face"}</span><span class="len">${fmt(c.length)}</span></div><div class="card-body"><div class="card-title" title="${esc(c.title)}">${esc(c.title)}</div><div class="card-sub">${sub}</div><div class="card-actions">${actions}</div>${views}</div></article>`;
+    return `<article class="card"><div class="thumb" data-video="${esc(c.video)}" data-id="${c.id}" data-iv="${c.interview_id}"${c.source_gone ? ' data-gone="1"' : ""} style="${c.thumb ? `background-image:url('${c.thumb}')` : ""}" title="${c.source_gone ? "Hover to play. Click to open the video (its interview has been cleaned up, so it can't be re-cut in Review)." : "Hover to play. Click to open in Review."}">${c.missing ? '<div class="gone">The video file was moved or deleted</div>' : ""}<span class="lay">${c.framing === "split" ? "2K" : c.framing === "wide" ? "Wide" : "Face"}</span><span class="len">${fmt(c.length)}</span></div><div class="card-body"><div class="card-title" title="${esc(c.title)}">${esc(c.title)}</div><div class="card-sub">${sub}</div>${c.game_off ? `<div class="card-warn" title="Rendered before 2K matching got stricter. Open it in Review, pick another capture or switch to Face only, then Render clip. A scheduled clip keeps its slot.">2K doesn't match. Should be ${esc(c.game_off)}</div>` : ""}<div class="card-actions">${actions}</div>${views}</div></article>`;
   }).join("") : `<div class="empty">${empty}</div>`;
 }
 function wireLibrary() {
