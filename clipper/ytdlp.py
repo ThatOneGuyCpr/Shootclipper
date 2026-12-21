@@ -178,3 +178,42 @@ def update_if_due(log=None):
     except OSError:
         return None
     return update(log)
+
+
+# ── YouTube's bot check ───────────────────────────────────────────────────────
+
+BROWSERS = ("firefox", "chrome", "edge", "brave")
+
+
+def asked_to_sign_in(err):
+    """YouTube's "Sign in to confirm you're not a bot" (and its age/sign-in cousins)."""
+    t = str(err).lower()
+    return "not a bot" in t or "sign in to confirm" in t or "--cookies" in t
+
+
+def cookie_opts(cfg):
+    """yt-dlp options for the YouTube sign-in set in Settings, or {} when it's off."""
+    how = (cfg.get("youtube_signin") or "").lower()
+    if how in BROWSERS:
+        return {"cookiesfrombrowser": (how,)}
+    if how == "file":
+        f = cfg.get("youtube_cookies_file") or ""
+        if f and Path(f).exists():
+            return {"cookiefile": f}
+    return {}
+
+
+def signin_hint(cfg, err=None):
+    """A plain next step for a bot check, or for cookies a browser wouldn't hand over."""
+    how = (cfg.get("youtube_signin") or "").lower()
+    t = str(err or "").lower()
+    if how in ("chrome", "edge", "brave") and ("decrypt" in t or "cookie database" in t or "dpapi" in t):
+        return (f"{how.title()} on Windows locks its cookies, so they couldn't be read. Switch YouTube "
+                "sign-in to Firefox or a cookies.txt file in Settings > Posting and files.")
+    if how == "file" and not cookie_opts(cfg):
+        return "The cookies.txt file set in Settings > Posting and files can't be found. Pick it again."
+    if not cookie_opts(cfg):
+        return ("YouTube wants a sign-in check for this video. Set up YouTube sign-in in "
+                "Settings > Posting and files, then press Retry.")
+    return ("YouTube still asked for a sign-in check with your sign-in. Export a fresh cookies.txt "
+            "(the old one may have expired), or wait a while and press Retry.")

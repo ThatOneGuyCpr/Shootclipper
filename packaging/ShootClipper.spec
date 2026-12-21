@@ -2,7 +2,7 @@
 #   pyinstaller packaging/ShootClipper.spec --noconfirm
 # Output: dist/ShootClipper/ShootClipper.exe plus its _internal folder.
 import os
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
@@ -22,6 +22,12 @@ for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers",
     datas += d
     binaries += b
     hiddenimports += h
+
+# yt-dlp's YouTube challenge solver: the JavaScript it hands to Deno, and the providers that
+# load it. yt-dlp's own PyInstaller hook only collects these from the separate yt-dlp-ejs package.
+datas += collect_data_files("yt_dlp", includes=["**/*.js"])
+hiddenimports += collect_submodules("yt_dlp.extractor.youtube.jsc")
+hiddenimports += collect_submodules("yt_dlp.extractor.youtube.pot")
 
 a = Analysis(
     [os.path.join(ROOT, "app.py")],

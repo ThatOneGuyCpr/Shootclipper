@@ -35,6 +35,20 @@ def pytest_sessionfinish(session, exitstatus):
 
 
 @pytest.fixture(autouse=True)
+def no_real_deno(monkeypatch):
+    """Tests never download or run the real Deno. The one test of the download itself swaps in
+    a fake _get, so this stubs only the network fetch and the startup refresh."""
+    from clipper import jsruntime
+    monkeypatch.setattr(jsruntime, "refresh_if_due", lambda log=None: None)
+    real_get = jsruntime._get
+
+    def offline(url, timeout):
+        raise RuntimeError(f"tests don't download {url}")
+    monkeypatch.setattr(jsruntime, "_get", offline)
+    yield real_get
+
+
+@pytest.fixture(autouse=True)
 def clean_state(tmp_path, monkeypatch):
     """Empty library, default settings and a fresh workspace for every test."""
     jobs.reset()

@@ -441,3 +441,4 @@ kbd + kbd { margin-left: 0; }
 /* Minute rule: clip lengths under a minute */
 .clip .clip-meta .clip-len.short, #tcLen.short { color: var(--warn); font-weight: 600; }
 .card-warn { color: var(--warn); font-size: 11.5px; margin-top: 4px; line-height: 1.35; }
+.cookie-file { color: var(--muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -47,6 +47,8 @@ DEFAULTS = {
     "auto_min_rating": 4,
     "open_folder_when_done": False,
     "proofread_captions": True,      # Claude checks each clip's captions against your name list before rendering
+    "youtube_signin": "",            # "" off | firefox | chrome | edge | brave | file (cookies.txt)
+    "youtube_cookies_file": "",
     "video_encoder": "auto",         # auto = graphics card when it works, cpu = always x264
     "minute_rule": True,             # every clip over a minute (TikTok Creator Rewards only pays on 1:00+)
     "cold_open": False,              # start each clip with a two-second flash of its best moment

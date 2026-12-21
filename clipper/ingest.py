@@ -1,7 +1,7 @@
 """Getting source media into the workspace: YouTube links or local files."""
 from pathlib import Path
 
-from . import db, jobs, util, ytdlp
+from . import config, db, jobs, jsruntime, util, ytdlp
 
 
 def make_workdir(workspace, iid, title):
@@ -32,23 +32,41 @@ def add_url(cfg, url, preset):
     return iid
 
 
-def download(interview, log):
+def download(interview, log, cfg=None):
     """Download with yt-dlp into the interview's workdir. Returns (path, title).
-    If it fails and a newer yt-dlp is out (YouTube changes often), fetch it and try once more."""
+    If YouTube asks for a sign-in check, try again with the sign-in from Settings. If it still
+    fails and a newer yt-dlp is out (YouTube changes often), fetch it and try once more."""
+    cfg = cfg or config.load()
+    jsruntime.ensure(log)
+    use_cookies = False
     try:
         return _download(interview, log)
     except jobs.Cancelled:
         raise
     except Exception as e:
-        if not ytdlp.update(log):
-            raise RuntimeError(_plain_error(e)) from e
+        err = e
+    if ytdlp.asked_to_sign_in(err) and ytdlp.cookie_opts(cfg):
+        log("   YouTube asked for a sign-in check. Trying again with your YouTube sign-in…")
+        use_cookies = True
+        try:
+            return _download(interview, log, extra=ytdlp.cookie_opts(cfg))
+        except jobs.Cancelled:
+            raise
+        except Exception as e:
+            err = e
+    if ytdlp.update(log):
         log("   trying the download again…")
         try:
+            if use_cookies:
+                return _download(interview, log, extra=ytdlp.cookie_opts(cfg))
             return _download(interview, log)
         except jobs.Cancelled:
             raise
-        except Exception as e2:
-            raise RuntimeError(_plain_error(e2)) from e2
+        except Exception as e:
+            err = e
+    if ytdlp.asked_to_sign_in(err) or "cookie" in str(err).lower():
+        raise RuntimeError(f"{_plain_error(err)}\n{ytdlp.signin_hint(cfg, err)}") from err
+    raise RuntimeError(_plain_error(err)) from err
 
 
 def _plain_error(e):
@@ -59,7 +77,7 @@ def _plain_error(e):
     return f"Download failed: {text[:300]}"
 
 
-def _download(interview, log):
+def _download(interview, log, extra=None):
     wd = Path(interview["workdir"])
     last = {"pct": -10}
 
@@ -82,6 +100,8 @@ def _download(interview, log):
         "no_warnings": True,
         "noplaylist": True,
         "progress_hooks": [hook],
+        **jsruntime.opts(),
+        **(extra or {}),
     }
     with ytdlp.session() as yt_dlp, yt_dlp.YoutubeDL(opts) as ydl:
         try:

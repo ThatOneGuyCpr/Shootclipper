@@ -14,7 +14,7 @@ import traceback
 from pathlib import Path
 from urllib.parse import quote
 
-from . import (applog, backup, encoder, cleanup, config, db, gameplay, ingest, jobs, news, pipeline, render, signals,
+from . import (applog, backup, encoder, cleanup, config, db, gameplay, ingest, jobs, jsruntime, news, pipeline, render, signals,
                transcribe,
                remind, twokbin, updater, util, ytdlp)
 
@@ -82,6 +82,7 @@ class Api:
         threading.Thread(target=self._cleanup_bg, daemon=True).start()
         threading.Thread(target=lambda: backup.auto(self._log), daemon=True).start()
         threading.Thread(target=lambda: ytdlp.update_if_due(self._log), daemon=True).start()
+        threading.Thread(target=lambda: jsruntime.refresh_if_due(self._log), daemon=True).start()
 
     # ── internals ───────────────────────────────────────────────────────────
 
@@ -1016,6 +1017,22 @@ class Api:
                              creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
         if self._window:
             self._window.destroy()
+
+    @exposed
+    def choose_cookies_file(self):
+        """Pick a cookies.txt exported from a browser signed in to YouTube."""
+        res = self._dialog("open", allow_multiple=False, directory=str(Path.home() / "Downloads"),
+                           file_types=("Cookie files (*.txt)", "All files (*.*)"))
+        if not res:
+            return ""
+        head = Path(res[0]).read_text(encoding="utf-8", errors="replace")[:4000]
+        if "youtube.com" not in head and "Netscape" not in head:
+            raise ValueError("That doesn't look like a cookies.txt export. Use the “Get cookies.txt "
+                             "LOCALLY” extension on youtube.com and pick the file it saves.")
+        self._cfg["youtube_cookies_file"] = res[0]
+        self._cfg["youtube_signin"] = "file"
+        config.save(self._cfg)
+        return res[0]
 
     @exposed
     def choose_folder(self, key):

@@ -14,7 +14,7 @@ import json
 import re
 from pathlib import Path
 
-from . import jobs, llm, util, ytdlp
+from . import config, jobs, jsruntime, llm, util, ytdlp
 
 PAD_BEFORE, PAD_AFTER = 30.0, 25.0   # captions are rough, so take generous margins
 MERGE_GAP = 40.0                     # sections closer than this become one
@@ -121,10 +121,22 @@ def _pick_track(info):
     return None, None
 
 
-def fetch_captions(url):
+def fetch_captions(url, cfg=None):
     """Returns ({"title", "duration", "channel"}, cues) for a YouTube link. cues is None when
-    the video has no English captions or they can't be fetched."""
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}
+    the video has no English captions or they can't be fetched. A sign-in check is retried
+    once with the YouTube sign-in from Settings."""
+    cfg = cfg or config.load()
+    try:
+        return _fetch_captions(url, {})
+    except Exception as e:
+        if ytdlp.asked_to_sign_in(e) and ytdlp.cookie_opts(cfg):
+            return _fetch_captions(url, ytdlp.cookie_opts(cfg))
+        raise
+
+
+def _fetch_captions(url, extra):
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True,
+            **jsruntime.opts(), **extra}
     with ytdlp.session() as yt_dlp, yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
         meta = {"title": info.get("title") or "", "duration": float(info.get("duration") or 0),

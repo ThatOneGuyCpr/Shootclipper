@@ -890,6 +890,8 @@ const SETTINGS = [
     { key: "post_time", label: "Posting time", type: "text", hint: "24-hour, like 19:30. Used for the slots in Library." },
     { key: "posting_reminders", label: "Posting reminders", type: "bool", hint: "A Windows notification when a scheduled clip's time arrives, whether or not Shoot Clipper is open. The PC has to be on." },
     { key: "workspace", label: "Workspace folder", type: "folder", hint: "Downloads, transcripts and finished clips live here." },
+    { key: "youtube_signin", label: "YouTube sign-in", type: "select", options: [["", "Off"], ["file", "A cookies.txt file (most reliable)"], ["firefox", "Firefox"], ["chrome", "Chrome"], ["edge", "Edge"], ["brave", "Brave"]], hint: "Only used when YouTube says “Sign in to confirm you're not a bot”. Chrome, Edge and Brave lock their cookies on Windows, so they usually can't be read; Firefox or a cookies.txt file work. YouTube can flag accounts used for downloading, so a spare Google account is safest." },
+    { custom: "cookies" },
     { custom: "files" },
     { custom: "backup" },
   ]],
@@ -941,6 +943,10 @@ async function loadSettings() {
       : `<div class="set-row"><span class="lbl">Version</span><span class="ctl"><span>${esc(st.version || "unknown")}</span><button class="btn" id="installUpdate">Install update…</button></span><span class="hint">Pick the ShootClipper.zip you downloaded. Settings, your library and your lists stay as they are; the app restarts when it's done.</span></div>`;
     if (f.custom === "spend") return `<div class="set-row"><span class="lbl">Spent on Claude</span><span class="ctl"><span id="spendUse">Adding it up…</span></span><span class="hint" id="spendHint">Counted from this version on. Billing at platform.claude.com is the final word.</span></div>`;
     if (f.custom === "storage") return `<div class="set-row span"><span class="lbl">Space used</span><span class="ctl"><span id="storageUse" class="nowrap">Measuring…</span><button class="btn" id="cleanNow" title="Apply the rules below now. Old files are also cleaned when the app opens and after each Make clips.">Clean up now</button><button class="btn" id="openWs">Open folder</button></span></div>`;
+    if (f.custom === "cookies") {
+      const file = cfg.youtube_cookies_file || "";
+      return `<div class="set-row span"><span class="lbl">Cookies file</span><span class="ctl"><span class="cookie-file" title="${esc(file)}">${file ? esc(file.split(/[\\/]/).pop()) : "None chosen"}</span><button class="btn" id="chooseCookies">Choose cookies.txt…</button></span><span class="hint">In a browser signed in to YouTube, install the “Get cookies.txt LOCALLY” extension, open youtube.com, export, and pick the file here. Export again if downloads start failing; the sign-in in it expires.</span></div>`;
+    }
     if (f.custom === "backup") return `<div class="set-row span"><span class="lbl">Backup</span><span class="ctl"><button class="btn" id="backupNow">Back up now…</button><button class="btn" id="restoreBackup">Restore from a backup…</button><button class="btn" id="openBackups">Open backups folder</button></span><span class="hint">Saves your settings, lists and clip history in one file (videos aren't included, and the API key stays in Windows). A copy is also made every week in the backups folder. Restoring keeps a copy of what you had first.</span></div>`;
     if (f.custom === "files") return `<div class="set-row span"><span class="lbl">Lists and logs</span><span class="ctl"><button class="btn" data-file="sources">Source presets</button><button class="btn" data-file="channels">Preferred channels</button><button class="btn" data-file="old_school">Old-school names</button><button class="btn" data-file="blocked">Blocked channels</button><button class="btn" data-file="log">Open app log</button><button class="btn" id="copyLog" title="Copies the recent log and version details, ready to paste when something goes wrong">Copy log for support</button><button class="btn" id="openData">Open data folder</button></span></div>`;
     const v = cfg[f.key];
@@ -995,6 +1001,7 @@ function wireSettings() {
     if (t.id === "installUpdate") { const m = await attempt(() => call("install_update")); if (m) toast(m); return; }
     if (t.id === "copyLog") { const txt = await attempt(() => call("support_log")); if (txt) { await copy(txt); toast("Log copied. Paste it into the chat."); } return; }
     if (t.id === "openData") return attempt(() => call("open_folder", "data"));
+    if (t.id === "chooseCookies") { const f = await attempt(() => call("choose_cookies_file")); if (f) { toast("YouTube sign-in set to the cookies file"); loadSettings(); } return; }
     if (t.id === "openBackups") return attempt(() => call("open_folder", "backups"));
     if (t.id === "backupNow") { const path = await attempt(() => call("backup_now")); if (path) toast("Backup saved"); return; }
     if (t.id === "restoreBackup") {

@@ -103,8 +103,26 @@ def _checks():
         assert ytdlp.version() == builtin, "the built-in copy did not come back"
         return f"built-in {builtin}"
 
+    def youtube_solver():
+        # yt-dlp hands YouTube's player challenges to Deno using scripts it ships as .js files;
+        # a build without them fails with "Sign in to confirm you're not a bot".
+        from yt_dlp.extractor.youtube.jsc._builtin import vendor
+        code = vendor.load_script("yt.solver.core.js")
+        assert code and len(code) > 1000, "yt-dlp's solver scripts were left out of the build"
+        return f"solver scripts v{vendor.VERSION}"
+
+    def deno():
+        # The app fetches Deno itself the first time; prove the download, checksum and unpack
+        # work on Windows, and that yt-dlp is pointed at it.
+        from . import jsruntime
+        exe = jsruntime.fetch()
+        assert exe, "couldn't fetch Deno (see the log)"
+        assert jsruntime.opts() == {"js_runtimes": {"deno": {"path": exe}}}
+        return exe
+
     return [("bundled files", bundled_files), ("downloader update", downloader_update), ("ffmpeg", ffmpeg), ("caption render", caption_render),
-            ("face detector", face_detector), ("libraries", libraries), ("whisper", whisper)]
+            ("face detector", face_detector), ("libraries", libraries), ("whisper", whisper),
+            ("youtube solver", youtube_solver), ("deno", deno)]
 
 
 def run(out_path):
