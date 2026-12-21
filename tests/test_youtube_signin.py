@@ -13,9 +13,10 @@ BOT = ("[youtube] cpYnYkcV_ek: Sign in to confirm you’re not a bot. This helps
 
 def test_deno_is_fetched_checked_and_handed_to_yt_dlp(cfg, monkeypatch, tmp_path):
     monkeypatch.setattr(jsruntime.shutil, "which", lambda name: None)
+    monkeypatch.setattr(jsruntime, "_version", lambda exe: "deno 2.9.9")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr(jsruntime.EXE, "#!/bin/sh\necho deno 2.9.9\n")
+        z.writestr(jsruntime.EXE, "not really deno")
         z.writestr("../evil.txt", "nope")
     blob = buf.getvalue()
     good = f"Algorithm : SHA256\nHash      : {hashlib.sha256(blob).hexdigest().upper()}\n".encode()

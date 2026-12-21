@@ -49,6 +49,15 @@ def _get(url, timeout):
         return r.read()
 
 
+def _version(exe):
+    """Run `deno --version` to prove the download works on this PC."""
+    check = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=60,
+                           creationflags=util.NO_WINDOW)
+    if check.returncode != 0:
+        raise RuntimeError(f"deno --version failed: {check.stderr.strip()[:200]}")
+    return check.stdout.splitlines()[0] if check.stdout else "deno"
+
+
 def fetch(log=None):
     """Download Deno into the app folder. Returns the path, or "" if it couldn't."""
     with _lock:
@@ -68,17 +77,14 @@ def fetch(log=None):
                 z.extract(EXE, tmp)                      # just the one file, by name
             exe = tmp / EXE
             exe.chmod(0o755)
-            check = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=60,
-                                   creationflags=util.NO_WINDOW)
-            if check.returncode != 0:
-                raise RuntimeError(f"deno --version failed: {check.stderr.strip()[:200]}")
+            ver = _version(exe)
             old = d.with_name("deno.old")
             shutil.rmtree(old, ignore_errors=True)
             if d.exists():
                 d.replace(old)                           # works even while the old exe is running
             tmp.replace(d)
             shutil.rmtree(old, ignore_errors=True)
-            applog.write(f"Deno ready: {check.stdout.splitlines()[0] if check.stdout else EXE}")
+            applog.write(f"Deno ready: {ver}")
             return str(d / EXE)
         except Exception as e:
             applog.write(f"Deno download failed: {e}")
