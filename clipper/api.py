@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import (analyze, applog, backup, cleanup, config, db, encoder, finalcheck, gameplay, ingest, jobs, jsruntime, models, news,
-               obs, parts, pipeline, posting, remind, render, signals, transcribe, twokbin, updater, util, ytdlp)
+               obs, parts, pipeline, posting, remind, render, signals, transcribe, twokbin, updater, util, ytdlp, winframe)
 
 ROOT = Path(__file__).resolve().parent.parent
 
