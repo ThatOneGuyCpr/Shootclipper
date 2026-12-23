@@ -214,9 +214,8 @@ def accept_pasted(cfg, iid, text):
     return n
 
 
-def match_gameplay(cfg, clip, iv, data):
-    text = transcribe.text_between(data, clip["start"], clip["end"]) if data else ""
-    return gameplay.pick(cfg.get("gameplay_dir", ""), clip, iv, text)
+def match_gameplay(cfg, clip):
+    return parts.pick(cfg, clip)
 
 
 def choose_layout(cfg, clip, iv, data, log):
@@ -231,7 +230,7 @@ def choose_layout(cfg, clip, iv, data, log):
         n_split = sum(1 for c in done if c["framing"] == "split")
         if n_split > len(done) - n_split:
             return "face"
-    game = match_gameplay(cfg, clip, iv, data) if cfg.get("gameplay_dir") else ""
+    game = match_gameplay(cfg, clip) if cfg.get("gameplay_dir") else ""
     if game:
         db.update_clip(clip["id"], framing="split", gameplay=game)
         return "split"
@@ -286,14 +285,13 @@ def render_clip(cfg, clip_id, log):
         except Exception as e:
             log(f"   couldn't transcribe the extra stretch ({str(e)[:100]}); captions may stop early")
     if clip["framing"] == "split" and not (clip.get("gameplay") and Path(clip["gameplay"]).exists()):
-        game = match_gameplay(cfg, clip, iv, data)
+        game = match_gameplay(cfg, clip)
         if game:
             db.update_clip(clip_id, gameplay=game)
             clip = db.get_clip(clip_id)
     if clip["framing"] == "split" and clip.get("gameplay"):
-        text = transcribe.text_between(data, clip["start"], clip["end"]) if data else ""
         clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"],
-                                                   clip, iv, text)
+                                                   clip, parts.off_limits(cfg, clip))
     clip["gameplay_after"] = parts.seconds_after(clip)
     if clip.get("part") and not parts.partner(clip):
         clip["part"] = 0                 # the other part was rejected: no "Part 1" label on its own
@@ -331,9 +329,10 @@ def preview_clip(cfg, clip_id, log):
     iv = ensure_source(db.get_interview(clip["interview_id"]), log)
     data = transcribe.load(iv["workdir"])
     if clip["framing"] == "split" and not (clip.get("gameplay") and Path(clip["gameplay"]).exists()):
-        clip["gameplay"] = match_gameplay(cfg, clip, iv, data)
+        clip["gameplay"] = match_gameplay(cfg, clip)
     if clip["framing"] == "split" and clip.get("gameplay"):
-        clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"], clip, iv, "")
+        clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"], clip,
+                                                   parts.off_limits(cfg, clip))
     clip["gameplay_after"] = parts.seconds_after(clip)
     if clip.get("part") and not parts.partner(clip):
         clip["part"] = 0                 # the other part was rejected: no "Part 1" label on its own

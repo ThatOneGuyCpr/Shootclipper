@@ -1,2 +1,5 @@
-- When YouTube refuses a download ("HTTP Error 403: Forbidden"), ShootClipper no longer stops at the first try. It tries YouTube's other routes, then your YouTube sign-in if you've set one up, then newer versions of the downloader, including previews.
-- If nothing works, the error says what to try next and which links were refused.
+- Two-part clips can use two different 2K matches. In Review, pick "One match" or "A match each" under the layout. With a match each, both parts get their own capture and their own finish, and you can change who's in either one.
+- In the 2K bin, each part with its own match gets its own card, and the app won't give both parts the same recording by itself.
+- Settings has a "2K for two-part clips" choice for how new ones start out.
+- With one match, choosing a capture for either part now sets both, so the footage always lines up.
+- Part 1 and Part 2 are labeled in the clip list.

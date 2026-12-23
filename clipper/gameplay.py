@@ -78,9 +78,13 @@ def fits(folder, clip, path):
     return all(any(k in hay for k in keys_for(n, aliases, names)) for n in want)
 
 
-def pick(folder, clip, interview=None, clip_text=""):
-    """The capture to use, or '' if none has everyone in the clip's matchup."""
-    hits = _matches(folder, clip)
+def same_file(a, b):
+    return bool(a and b) and Path(a).resolve() == Path(b).resolve()
+
+
+def pick(folder, clip, avoid=""):
+    """The capture to use, or '' if none (other than `avoid`) has everyone in the clip's matchup."""
+    hits = [f for f in _matches(folder, clip) if not same_file(f, avoid)]
     if not hits:
         return ""
     # Rotate between captures of the same matchup so a repeat doesn't reuse one file.
@@ -88,10 +92,9 @@ def pick(folder, clip, interview=None, clip_text=""):
     return str(hits[h % len(hits)])
 
 
-def siblings(folder, primary, clip, interview=None, clip_text=""):
+def siblings(folder, primary, clip, avoid=""):
     """Other captures of the same matchup as `primary`. Used to fill time before the finish
     when one capture is too short at the chosen speed."""
     if not primary:
         return []
-    here = Path(primary).resolve()
-    return [str(f) for f in _matches(folder, clip) if f.resolve() != here]
+    return [str(f) for f in _matches(folder, clip) if not same_file(f, primary) and not same_file(f, avoid)]

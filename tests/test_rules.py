@@ -166,9 +166,9 @@ def test_a_name_mentioned_in_the_story_doesnt_pull_in_a_capture(cfg, tmp_path, m
     folder = _game(tmp_path, "Mick Foley vs Randy Orton.mp4")
     rowan = {"id": 1, "speaker": "Erick Rowan", "gameplay_hint": "Erick Rowan, Bray Wyatt"}
     story = "so Orton comes up to me and Foley is there too"
-    assert gameplay.pick(folder, rowan, {}, story) == ""
+    assert gameplay.pick(folder, rowan) == ""
     # No matchup from Claude: the speaker has to be in it.
-    assert gameplay.pick(folder, dict(rowan, gameplay_hint=""), {}, story) == ""
+    assert gameplay.pick(folder, dict(rowan, gameplay_hint="")) == ""
     _game(tmp_path, "Erick Rowan vs Bray Wyatt.mp4", "Erick Rowan vs Braun Strowman.mp4")
     assert gameplay.pick(folder, rowan).endswith("Erick Rowan vs Bray Wyatt.mp4")
     assert gameplay.pick(folder, dict(rowan, gameplay_hint="")) != ""          # Rowan vs anyone

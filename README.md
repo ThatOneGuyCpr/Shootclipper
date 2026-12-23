@@ -35,6 +35,7 @@ Transcribing is the slow part: a two-hour interview takes about 40 minutes on a 
 - **Record in OBS.** Press **Record in OBS** on a matchup in the 2K bin, play the match, and stop it in the app, in OBS or with an OBS hotkey. The recording is named and attached to every clip that needs it. Needs OBS 28 or newer with Tools > WebSocket Server Settings > Enable WebSocket server ticked. OBS's own copy of the file is left alone.
 - **Two parts.** **Split in two** in Review turns a long story into Part 1 and Part 2 at a pause near the middle. Claude can also suggest it for stories over two and a half minutes. Part 2 is always scheduled right after Part 1.
 - **Refused YouTube downloads (403)** are retried through YouTube's other apps, then your YouTube sign-in, then a newer yt-dlp (`clipper/ingest.py`).
+- **2K for two-part clips**: one match running across both parts, or a match each with its own finish. Switch it per story in Review, or set the default in Settings (`clipper/parts.py`).
 - **Its own title bar** in the app's light and dark colors (`clipper/winframe.py`). If it can't be set up on a PC, the standard Windows bar stays.
 - **Clear an interview from Review** with the X beside its name. Unfinished clips are rejected; finished ones stay in Library. Opening the interview from Home brings it back.
 - **Quick preview** renders the first 10 seconds at low quality. **Suggest three** writes three opening lines for the top of the video.
