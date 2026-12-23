@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 from urllib.parse import quote
@@ -72,6 +73,7 @@ class Api:
         self._rev = 1
         self._last_poll = dt.datetime.now()
         self._recorder = obs.Recorder()
+        self._badges = None
         self._log("Shoot Clipper started")
         if not util.have("ffmpeg") or not util.have("ffprobe"):
             self._log("⚠ ffmpeg wasn't found. Install it (winget install Gyan.FFmpeg) and restart.")
@@ -228,7 +230,20 @@ class Api:
                     "progress": self._progress, "error": self._job_error, "rev": self._rev,
                     "log": lines, "next": int(since) + len(lines),
                     "update": self._update["latest"] if self._update else "",
-                    "bin": self._bin_count(), "recording": self._recorder.status()}
+                    "bin": self._bin_count(), **self._waiting(), "recording": self._recorder.status()}
+
+    def _waiting(self):
+        """Numbers for the Review and Library badges: only clips you'd see on those screens."""
+        now = time.time()
+        if self._badges and self._badges[0] == self._rev and now - self._badges[1] < 10:
+            return self._badges[2]
+        shown = {i["id"] for i in db.list_interviews() if i["status"] in ("analyzed", "done")
+                 and not i.get("review_hidden") and i["source_path"] and Path(i["source_path"]).exists()}
+        clips = db.list_clips(statuses=["suggested", "rendered"])
+        counts = {"to_review": sum(c["status"] == "suggested" and c["interview_id"] in shown for c in clips),
+                  "to_post": sum(c["status"] == "rendered" for c in clips)}
+        self._badges = (self._rev, now, counts)
+        return counts
 
     def _bin_count(self):
         try:
@@ -454,9 +469,17 @@ class Api:
     # ── review ──────────────────────────────────────────────────────────────
 
     @exposed
-    def review_list(self):
+    def review_list(self, open_iv=None, open_clip=None):
+        """Interviews and their clips. Opening an interview from Home, or one of its clips from
+        another screen, brings it back if it was cleared from the list."""
+        if open_clip and not open_iv:
+            open_iv = (db.get_clip(int(open_clip)) or {}).get("interview_id")
+        if open_iv:
+            db.update_interview(int(open_iv), review_hidden=0)
         out = []
         for i in db.list_interviews():
+            if i.get("review_hidden"):
+                continue
             if i["status"] not in ("analyzed", "done"):
                 continue
             if not (i["source_path"] and Path(i["source_path"]).exists()):
@@ -574,6 +597,19 @@ class Api:
             if c.get("output_path") and Path(c["output_path"]).exists():
                 Path(c["output_path"]).with_suffix(".txt").write_text(render.post_text(c), encoding="utf-8")
         return True
+
+    @exposed
+    def clear_review(self, iid):
+        """Take an interview out of Review: its unfinished clips are rejected (leaving the 2K bin
+        too). Finished, scheduled and posted clips stay in Library. Returns how many were removed."""
+        iv = db.get_interview(int(iid))
+        gone = [c for c in db.list_clips(int(iid)) if c["status"] in ("suggested", "approved", twokbin.STATUS)]
+        for c in gone:
+            db.update_clip(c["id"], status="rejected")
+        db.update_interview(int(iid), review_hidden=1, status="done")
+        self._log(f"Removed “{iv['title']}” from Review ({len(gone)} clip{'' if len(gone) == 1 else 's'})")
+        self._bump()
+        return len(gone)
 
     @exposed
     def set_clip_status(self, cid, status):
@@ -817,6 +853,8 @@ class Api:
             done = []
             for cid in ids:
                 c = db.get_clip(cid)
+                if c["status"] == "rejected":
+                    continue
                 if with_2k:
                     db.update_clip(cid, status="approved", framing="split",
                                    gameplay=twokbin.capture_for(self._cfg, c))

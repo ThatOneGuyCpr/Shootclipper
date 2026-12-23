@@ -1,8 +1,3 @@
-- Post: a new screen for uploading the week to TikTok in one sitting. "Fill open slots" gives finished clips this week's posting times. For each clip there are buttons to open TikTok's upload page and copy the file path, caption and time; press "Scheduled on TikTok, next clip" and it moves on. A clip marked that way counts as posted by itself once its time passes. For a same-day post, use "Posted it now".
-- Final check: every clip on the Post screen is checked for black frames, silent stretches, missing sound, length, the wrong 2K match and typos before you upload it. Caption typos can be fixed with one click.
-- Record in OBS: press it on a matchup in the 2K bin, play the match, and stop in the app or in OBS. The recording is named and attached for you. Needs OBS 28 or newer with "Enable WebSocket server" ticked under Tools > WebSocket Server Settings.
-- Part 1 and Part 2: "Split in two" in Review breaks a long story at a pause near the middle, labels both parts in the video, and keeps Part 2 scheduled right after Part 1. Claude can suggest it for stories over two and a half minutes.
-- Quick preview renders the first 10 seconds in Review, to check captions and framing before a full render.
-- Opening text: "Suggest three" writes three lines for the top of the video, and you can switch the text on for a single clip.
-- The app now follows the newest Claude Sonnet (or Opus) by itself, starting with Sonnet 5.6, which costs the same as 5.5. If a new model turns a request down, it goes back to the last one.
-- Every update is now installed and run on a real Windows machine before it's released: it has to download an interview, make clips, use the 2K bin, render and schedule, or the update doesn't go out.
+- Remove a whole interview from Review: there's an X beside each interview's name in the clip list. It asks first, and tells you if any of the clips are in the 2K bin. Finished, scheduled and posted clips stay in Library, and the interview stays on Home; opening it from there brings it back to Review.
+- The numbers on Review and Library now update right away, and Review's no longer counts clips whose video is gone.
+- Review's player clears when there's nothing left to review.

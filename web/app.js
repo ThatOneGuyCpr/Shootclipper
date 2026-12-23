@@ -151,6 +151,8 @@ async function poll() {
   upd.hidden = !p.update || p.busy;
   if (p.update) upd.textContent = `Update to ${p.update}`;
   renderSteps();
+  setBadge("review", p.to_review || 0);
+  setBadge("library", p.to_post || 0);
   setBadge("bin", p.bin || 0);
   showRecording(p.recording);
   if (p.rev !== S.rev) {
@@ -195,8 +197,6 @@ async function loadHome() {
   $("#heroHint").textContent = `${warn}${mode} Renders the best ${cfg.auto_clips} from the next interview. ${c.rendered} ready to post, ${c.scheduled} scheduled.`;
   const sel = $("#presetSel");
   if (sel.options.length !== st.presets.length) sel.innerHTML = st.presets.map(p => `<option>${esc(p)}</option>`).join("");
-  setBadge("review", c.suggested);
-  setBadge("library", c.rendered);
 
   $("#ivCount").textContent = st.interviews.length ? `${st.interviews.length} total` : "";
   $("#ivList").innerHTML = st.interviews.length ? st.interviews.map(i => {
@@ -289,13 +289,13 @@ function wireHome() {
 
 // ── REVIEW ─────────────────────────────────────────────────────────────────
 async function loadReview(keep = false) {
-  const list = await attempt(() => call("review_list"));
+  const list = await attempt(() => call("review_list", R.wantIv || null, R.cid || null));
   if (!list) return;
   R.list = list;
   const all = list.flatMap(i => i.clips);
   if (R.cid && !all.some(c => c.id === R.cid)) R.cid = null;
   if (!R.cid && all.length) {
-    const iv = list.find(i => i.id === R.wantIv) || list[0];
+    const iv = list.find(i => i.id === R.wantIv) || list.find(i => i.clips.length);
     const first = iv.clips.find(c => c.status === "suggested") || iv.clips[0];
     R.wantIv = null;
     renderClipList();
@@ -316,9 +316,23 @@ async function loadReview(keep = false) {
   }
   if (!all.length) showEditor(false);
 }
+async function clearInterview(id) {
+  const iv = R.list.find(i => i.id === id); if (!iv) return;
+  const count = (...st) => iv.clips.filter(c => st.includes(c.status)).length;
+  const n = count("suggested", "approved", "needs_2k"), bin = count("needs_2k"), done = count("rendered", "scheduled", "posted");
+  const many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
+  const lines = [n ? `Remove ${many(n, "clip", "clips")} from “${iv.title}”?` : `Remove “${iv.title}” from Review?`];
+  if (bin) lines.push(`That includes ${many(bin, "clip", "clips")} in the 2K bin.`);
+  if (done) lines.push(`${many(done, "finished clip stays", "finished clips stay")} in Library.`);
+  if (!confirm(lines.join(" "))) return;
+  if (iv.clips.some(c => c.id === R.cid)) { await flushSave(); $("#srcVideo").pause(); R.cid = null; R.d = null; }
+  if (await attempt(() => call("clear_review", id)) === undefined) return;
+  toast(n ? `Removed ${many(n, "clip", "clips")}` : "Removed from Review");
+  loadReview();
+}
 function renderClipList() {
   $("#clipList").innerHTML = R.list.length ? R.list.map(i =>
-    `<div class="iv-group" title="${esc(i.title)}">${esc(i.title)}</div>` + i.clips.map(c => {
+    `<div class="iv-group"><span title="${esc(i.title)}">${esc(i.title)}</span><button class="iv-x" data-clear="${i.id}" title="Remove all of this interview's clips from Review" aria-label="Remove all clips from ${esc(i.title)}">✕</button></div>` + i.clips.map(c => {
       const chip = { approved: "ok", rendered: "ok", scheduled: "ok", posted: "", rejected: "", needs_2k: "warn" }[c.status];
       const st = c.status === "suggested" ? "" : `<span class="chip ${chip || ""}">${c.status === "needs_2k" ? "in 2K bin" : c.status}</span>`;
       return `<button class="clip ${c.id === R.cid ? "on" : ""} ${c.status}" data-cid="${c.id}"><div class="clip-title">${esc(c.title)}</div><div class="clip-meta">${stars(c.rating)}<span class="clip-len ${c.short ? "short" : ""}" ${c.short ? 'title="Under a minute: TikTok won\'t pay for it"' : ""}>${fmt(c.end - c.start)}</span>${c.timely ? '<span class="chip hot">timely</span>' : ""}${c.short ? '<span class="chip warn short-chip" title="TikTok only pays for videos over a minute">under 1:00</span>' : ""}${c.repeat ? '<span class="chip" title="Retells a story you already have">repeat</span>' : ""}${st}</div></button>`;
@@ -327,7 +341,12 @@ function renderClipList() {
 function showEditor(on) {
   $("#inspBody").hidden = !on; $("#inspFoot").hidden = !on; $("#inspEmpty").hidden = on;
   $("#hIn").hidden = !on; $("#hOut").hidden = !on;
-  if (!on) { $("#stageTitle").textContent = "Pick a clip"; $("#transcript").innerHTML = ""; }
+  if (!on) { $("#stageTitle").textContent = "Pick a clip"; $("#transcript").innerHTML = "";
+    const v = $("#srcVideo"), c = $("#tl");
+    v.pause(); v.removeAttribute("src"); delete v.dataset.url; v.load();
+    c.getContext("2d").clearRect(0, 0, c.width, c.height);
+    $("#tcLen").textContent = ""; $("#tcNow").textContent = fmt(0, 1);
+  }
 }
 async function selectClip(cid) {
   await flushSave();
@@ -669,7 +688,11 @@ function tick() {
   requestAnimationFrame(tick);
 }
 function wireReview() {
-  $("#clipList").onclick = e => { const b = e.target.closest("[data-cid]"); if (b) selectClip(+b.dataset.cid); };
+  $("#clipList").onclick = e => {
+    const x = e.target.closest("[data-clear]");
+    if (x) return clearInterview(+x.dataset.clear);
+    const b = e.target.closest("[data-cid]"); if (b) selectClip(+b.dataset.cid);
+  };
   $("#modeSeg").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) setMode(b.dataset.mode); };
   $("#framingSeg").onclick = e => { const b = e.target.closest("button"); if (b) setFraming(b.dataset.f); };
   ["iSpeaker", "iCaption", "iTags", "iHook", "iCard"].forEach(id => { $("#" + id).oninput = queueSave; });

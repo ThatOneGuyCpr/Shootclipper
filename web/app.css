@@ -277,7 +277,10 @@ label > input, label > textarea, label > select, label > .seg, label > .nudge { 
 .stage { flex: 1 1 62%; }
 .transcript-panel { flex: 1 1 38%; min-height: 120px; }
 
-.iv-group { padding: 9px 12px 5px; font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--line-soft); }
+.iv-group { display: flex; align-items: center; gap: 6px; padding: 7px 8px 3px 12px; font-size: 11.5px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line-soft); }
+.iv-group span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iv-x { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--faint); font: inherit; font-size: 12px; cursor: pointer; }
+.iv-x:hover { background: var(--raised); color: var(--accent-ink); }
 .iv-group:first-child { border-top: 0; }
 .clip { display: block; width: 100%; text-align: left; background: none; border: 0; border-left: 2px solid transparent; padding: 7px 10px 8px 10px; cursor: pointer; }
 .clip:hover { background: var(--sunken); }

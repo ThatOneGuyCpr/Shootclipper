@@ -179,7 +179,7 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
                                            minute_rule=cfg.get("minute_rule", True))
             cost += more
             n = analyze.ingest_result(iv, data, result, cfg)
-        db.update_interview(iid, status="analyzed", cost=(iv.get("cost") or 0) + cost, error="",
+        db.update_interview(iid, status="analyzed", review_hidden=0, cost=(iv.get("cost") or 0) + cost, error="",
                             attempts=0)
         log(f"✓ {n} clip ideas from “{iv['title']}”")
         step("analyze", "done")
@@ -210,7 +210,7 @@ def accept_pasted(cfg, iid, text):
     data = transcribe.load(iv["workdir"])
     result = analyze.parse_reply(text)
     n = analyze.ingest_result(iv, data, result, cfg)
-    db.update_interview(iid, status="analyzed", error="")
+    db.update_interview(iid, status="analyzed", review_hidden=0, error="")
     return n
 
 
@@ -246,6 +246,8 @@ def render_ready_bin(cfg, log):
     outs = []
     for cid in twokbin.ready(cfg):
         c = db.get_clip(cid)
+        if c["status"] != twokbin.STATUS:
+            continue                     # removed while an earlier one was rendering
         log(f"🎮 Found 2K footage for “{c['title']}” ({Path(c['gameplay']).name}); rendering it")
         db.update_clip(cid, status="approved", framing="split")
         try:
@@ -375,6 +377,8 @@ def _replace_old_output(clip_id, old, new):
 def render_approved(cfg, log, interview_id=None):
     outs = []
     for c in db.list_clips(interview_id, statuses=["approved"]):
+        if db.get_clip(c["id"])["status"] != "approved":
+            continue
         try:
             outs.append(render_clip(cfg, c["id"], log))
         except jobs.Cancelled:
@@ -415,6 +419,8 @@ def auto_pick_and_render(cfg, iid, log):
     outs = []
     data = transcribe.load(db.get_interview(iid)["workdir"])
     for c in chosen:
+        if db.get_clip(c["id"])["status"] == "rejected":
+            continue
         if choose_layout(cfg, db.get_clip(c["id"]), db.get_interview(iid), data, log) == "bin":
             twokbin.add([c["id"]])
             log(f"🎮 “{c['title']}” needs {twokbin.matchup(db.get_clip(c['id']))} in 2K. "

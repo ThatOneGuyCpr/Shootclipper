@@ -59,6 +59,8 @@ def init():
                 c.execute(f"ALTER TABLE interviews ADD COLUMN {col} TEXT DEFAULT ''")
         if "attempts" not in cols:
             c.execute("ALTER TABLE interviews ADD COLUMN attempts INTEGER DEFAULT 0")
+        if "review_hidden" not in cols:
+            c.execute("ALTER TABLE interviews ADD COLUMN review_hidden INTEGER DEFAULT 0")
         ccols = {r[1] for r in c.execute("PRAGMA table_info(clips)")}
         for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover", "uploaded_at"):
             if col not in ccols:
