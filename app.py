@@ -54,6 +54,32 @@ def main():
         i = args.index("--selftest")
         out = args[i + 1] if i + 1 < len(args) else "selftest.txt"
         sys.exit(selftest.run(out))
+    if "--stress-one" in args:          # temporary, never on main
+        i = args.index("--stress-one")
+        import faulthandler, tempfile
+        trace = open(args[i + 1], "w")
+        for var in ("APPDATA", "USERPROFILE", "HOME"):
+            os.environ[var] = tempfile.mkdtemp()
+        os.environ["ANTHROPIC_API_KEY"] = "x"
+        faulthandler.dump_traceback_later(50, exit=True, file=trace)
+        t0 = time.time()
+        from clipper import jsruntime, server, winframe
+        jsruntime.refresh_if_due = lambda log=None: None
+        from clipper.api import Api
+        api = Api(); _, port = server.start(api, 0)
+        import webview
+        w = webview.create_window("s", f"http://127.0.0.1:{port}/", js_api=api, width=1380, height=900)
+        api._window = w
+        winframe.attach(w, api)
+        marks = []
+        def drive(w):
+            w.events.shown.wait(); marks.append(time.time() - t0)
+            w.events.loaded.wait(); marks.append(time.time() - t0)
+            w.evaluate_js("1"); w.destroy()
+        webview.start(drive, w)
+        faulthandler.cancel_dump_traceback_later()
+        trace.write(f"OK {api._frame!r} shown {marks[0]:.1f} page {marks[1]:.1f}\n"); trace.close()
+        os._exit(0)
     if "--rehearse" in args:
         import tempfile
         i = args.index("--rehearse")

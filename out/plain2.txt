@@ -1,3 +1,0 @@
-plain2: 140 runs, 0 stuck, shown after median 1.3 s, worst 13.9 s
-last OK '' shown 1.4 page 1.9 closed 2.6
-

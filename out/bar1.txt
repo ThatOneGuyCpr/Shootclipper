@@ -1,3 +1,0 @@
-bar1: 133 runs, 0 stuck, shown after median 1.7 s, worst 8.8 s
-last OK 'native' shown 1.6 page 2.3 closed 2.9
-
