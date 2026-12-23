@@ -1,5 +1,0 @@
-ok   open the app: port 64407 (1 s)
-ok   desktop window: home, review, bin, library, post, settings (18 s)
-ok   title bar: drag, resize, maximize, minimize, restore, snap, close (14 s)
-ok   open the window: closed cleanly (34 s)
-PASSED
