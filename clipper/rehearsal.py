@@ -282,9 +282,12 @@ class Rehearsal:
         until("Maximize", lambda: user.IsZoomed(hwnd))
         click_button("maximize")
         until("Restore again", lambda: rect() == before)
+        drag(before[0] + 300, before[1] + 17, -(before[0] + 300), 200)
+        until("Snapping to the left half", lambda: rect()[3] - rect()[1] > 650 and rect()[2] < before[2] - 100)
+        self.shot("snapped")
         click_button("close")
         assert window.events.closed.wait(10), "Close didn't close the window"
-        return "drag, resize, maximize, minimize, restore, close"
+        return "drag, resize, maximize, minimize, restore, snap, close"
 
     def shot(self, name):
         """A picture of the screen beside the report, for looking at a failure."""
