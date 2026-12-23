@@ -36,7 +36,8 @@ def pypi(monkeypatch):
             return json.dumps({"info": {"version": state["version"]}, "urls": [
                 {"packagetype": "sdist", "filename": "yt_dlp.tar.gz", "url": "sdist", "digests": {"sha256": "x"}},
                 {"packagetype": "bdist_wheel", "filename": f"yt_dlp-{state['version']}-py3-none-any.whl",
-                 "url": "https://files.example/wheel", "digests": {"sha256": hashlib.sha256(blob).hexdigest()}}]}).encode()
+                 "url": "https://files.example/wheel", "digests": {"sha256": hashlib.sha256(blob).hexdigest()}}],
+                "releases": state.get("releases", {})}).encode()
         return blob + (b"tampered" if state["tamper"] else b"")
     monkeypatch.setattr(ytdlp, "_get", get)
     yield state
@@ -106,7 +107,7 @@ def test_offline_is_not_an_error(monkeypatch):
 def test_failed_download_fetches_a_newer_ytdlp_and_retries(pypi, log, monkeypatch, tmp_path):
     calls = []
 
-    def flaky(interview, log):
+    def flaky(interview, log, **kw):
         calls.append(ytdlp.version())
         if len(calls) == 1:
             raise RuntimeError("\x1b[0;31mERROR:\x1b[0m [youtube] abc: Sign in to confirm you're not a bot")
@@ -117,9 +118,27 @@ def test_failed_download_fetches_a_newer_ytdlp_and_retries(pypi, log, monkeypatc
 
 
 def test_failed_download_with_nothing_newer_gives_a_clean_message(log, monkeypatch, tmp_path):
-    monkeypatch.setattr(ytdlp, "update", lambda log=None: None)
-    monkeypatch.setattr(ingest, "_download", lambda iv, log: (_ for _ in ()).throw(
+    monkeypatch.setattr(ytdlp, "update", lambda log=None, preview=False: None)
+    monkeypatch.setattr(ingest, "_download", lambda iv, log, **kw: (_ for _ in ()).throw(
         RuntimeError("\x1b[0;31mERROR:\x1b[0m [youtube] abc: Video unavailable")))
     with pytest.raises(RuntimeError) as e:
         ingest.download({"workdir": str(tmp_path), "url": "u"}, log)
     assert str(e.value) == "Download failed: [youtube] abc: Video unavailable"
+
+
+def test_nightly_preview_is_only_taken_when_asked_for(pypi, log):
+    """PyPI calls it 2099.2.3.111.dev0; the copy inside says 2099.02.03.111."""
+    blob = wheel("2099.02.03.111")
+    f = {"packagetype": "bdist_wheel", "filename": "yt_dlp-2099.2.3.111.dev0-py3-none-any.whl",
+         "url": "https://files.example/nightly", "digests": {"sha256": hashlib.sha256(blob).hexdigest()}}
+    pypi["version"] = "2000.01.01"
+    pypi["releases"] = {"2000.1.1": [f], "2099.2.3.111.dev0": [f], "2099.9.9": [{**f, "yanked": True}], "2099.8.8": []}
+    real = ytdlp._get
+    ytdlp._get = lambda url, timeout=30: blob if url.endswith("nightly") else real(url, timeout)
+    try:
+        assert ytdlp.update(log) is None
+        assert ytdlp.update(log, preview=True) == "2099.2.3.111.dev0"
+        assert ytdlp.version() == "2099.02.03.111"
+        assert ytdlp.update(log, preview=True) is None          # already have it: no second download
+    finally:
+        ytdlp._get = real

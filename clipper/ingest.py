@@ -1,7 +1,9 @@
 """Getting source media into the workspace: YouTube links or local files."""
+import re
+import time
 from pathlib import Path
 
-from . import config, db, jobs, jsruntime, util, ytdlp
+from . import applog, config, db, jobs, jsruntime, util, ytdlp
 
 
 def make_workdir(workspace, iid, title):
@@ -32,52 +34,107 @@ def add_url(cfg, url, preset):
     return iid
 
 
+# YouTube hands out video links through several of its own apps, and sometimes refuses the very
+# link it just gave (HTTP 403). The other routes are worth trying before giving up: the Vision Pro
+# app's links work at once, while the TV app's are held until the video's opening ad would have
+# ended, so that one gets a longer wait. Named in yt-dlp's player_client terms.
+VISION = {"extractor_args": {"youtube": {"player_client": ["visionos"]}}}
+TV = {"extractor_args": {"youtube": {"player_client": ["tv_samsung"]}}}
+AD_MARGIN, LONG_WAIT = 2, 30        # seconds past the time yt-dlp expects a link to open
+
+
 def download(interview, log, cfg=None):
     """Download with yt-dlp into the interview's workdir. Returns (path, title).
-    If YouTube asks for a sign-in check, try again with the sign-in from Settings. If it still
-    fails and a newer yt-dlp is out (YouTube changes often), fetch it and try once more."""
+
+    One plain try first. If YouTube refuses the link, try its other routes; if it asks for a
+    sign-in check (or still refuses), use the sign-in from Settings. If all that fails, fetch a
+    newer yt-dlp, first the latest release and then the nightly preview, and try again."""
     cfg = cfg or config.load()
     jsruntime.ensure(log)
-    use_cookies = False
-    try:
-        return _download(interview, log)
-    except jobs.Cancelled:
-        raise
-    except Exception as e:
-        err = e
-    if ytdlp.asked_to_sign_in(err) and ytdlp.cookie_opts(cfg):
-        log("   YouTube asked for a sign-in check. Trying again with your YouTube sign-in…")
-        use_cookies = True
+    youtube = "youtu" in (interview.get("url") or "")
+    cookies = ytdlp.cookie_opts(cfg)
+    tried = []
+
+    def attempt(note="", extra=None, wait=AD_MARGIN):
+        """(result, None) or (None, error)."""
+        if note:
+            log(f"   {note}")
         try:
-            return _download(interview, log, extra=ytdlp.cookie_opts(cfg))
+            return _download(interview, log, extra=extra, wait=wait, tried=tried), None
         except jobs.Cancelled:
             raise
         except Exception as e:
-            err = e
-    if ytdlp.update(log):
-        log("   trying the download again…")
-        try:
-            if use_cookies:
-                return _download(interview, log, extra=ytdlp.cookie_opts(cfg))
-            return _download(interview, log)
-        except jobs.Cancelled:
-            raise
-        except Exception as e:
-            err = e
-    if ytdlp.asked_to_sign_in(err) or "cookie" in str(err).lower():
-        raise RuntimeError(f"{_plain_error(err)}\n{ytdlp.signin_hint(cfg, err)}") from err
-    raise RuntimeError(_plain_error(err)) from err
+            return None, e
+
+    def all_routes(note=""):
+        done, err = attempt(note)
+        if err and youtube and ytdlp.refused(err):
+            done, err = attempt("YouTube refused that link. Trying another way in…", VISION)
+            if err and ytdlp.refused(err):
+                done, err = attempt(f"Refused again. Trying once more with a {LONG_WAIT}-second wait…", TV, LONG_WAIT)
+        if err and cookies and (ytdlp.asked_to_sign_in(err) or (youtube and ytdlp.refused(err))):
+            why = "asked for a sign-in check" if ytdlp.asked_to_sign_in(err) else "is still refusing"
+            done, err = attempt(f"YouTube {why}. Trying again with your YouTube sign-in…", cookies, LONG_WAIT
+                                if ytdlp.refused(err) else AD_MARGIN)
+        return done, err
+
+    done, err = all_routes()
+    if err and ytdlp.update(log):
+        done, err = all_routes("trying the download again…")
+    if err and youtube and ytdlp.maybe_outdated(err) and ytdlp.update(log, preview=True):
+        done, err = all_routes("trying the download again…")
+    if not err:
+        return done
+    text = _plain_error(err)
+    if youtube and ytdlp.refused(err):
+        text += f"\n{ytdlp.refused_hint(cfg)}\nLinks refused: {'; '.join(dict.fromkeys(tried)) or 'unknown'}"
+    elif ytdlp.asked_to_sign_in(err) or "cookie" in str(err).lower():
+        text += f"\n{ytdlp.signin_hint(cfg, err)}"
+    raise RuntimeError(text) from err
 
 
 def _plain_error(e):
     """yt-dlp's messages, minus the colour codes and its own 'ERROR:' prefix."""
-    import re
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).strip()
     text = re.sub(r"^ERROR:\s*", "", text)
     return f"Download failed: {text[:300]}"
 
 
-def _download(interview, log, extra=None):
+class _Notes:
+    """Collects yt-dlp's warnings, which say why formats were skipped, for the log file."""
+    def __init__(self):
+        self.lines = []
+
+    def debug(self, msg):
+        pass
+
+    info = error = debug
+
+    def warning(self, msg):
+        self.lines.append(str(msg)[:300])
+
+
+def _before_download(yt_dlp, wait, tried):
+    """Runs between getting the links and using them: note which app they came from, and wait
+    out YouTube's ad hold here, where Stop still works."""
+    class Hold(yt_dlp.postprocessor.PostProcessor):
+        def run(self, info):
+            formats = info.get("requested_formats") or [info]
+            apps = {m.group(1) for f in formats if (m := re.search(r"[?&]c=(\w+)", f.get("url") or ""))}
+            tried.append(f"{'/'.join(sorted(apps)) or info.get('extractor_key')} "
+                         f"{'+'.join(str(f.get('format_id')) for f in formats)}")
+            opens = max((f.get("available_at") or 0 for f in formats), default=0)
+            if opens:
+                # Never more than two minutes, whatever the ad claims.
+                until = min(opens + wait, time.time() + 120)
+                while time.time() < until:
+                    jobs.check()
+                    time.sleep(0.25)
+            return [], info
+    return Hold()
+
+
+def _download(interview, log, extra=None, wait=0, tried=None):
     wd = Path(interview["workdir"])
     last = {"pct": -10}
 
@@ -91,6 +148,7 @@ def _download(interview, log, extra=None):
                     last["pct"] = pct
                     log(f"   downloading… {pct}%")
 
+    notes = _Notes()
     opts = {
         # 1080p max is plenty for a 9:16 crop and keeps files manageable.
         "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b[height<=1080]/b",
@@ -100,14 +158,18 @@ def _download(interview, log, extra=None):
         "no_warnings": True,
         "noplaylist": True,
         "progress_hooks": [hook],
+        "logger": notes,
         **jsruntime.opts(),
         **(extra or {}),
     }
     with ytdlp.session() as yt_dlp, yt_dlp.YoutubeDL(opts) as ydl:
+        ydl.add_post_processor(_before_download(yt_dlp, wait, tried if tried is not None else []), when="before_dl")
         try:
             info = ydl.extract_info(interview["url"], download=True)
-        except Exception:
+        except Exception as e:
             jobs.check()
+            applog.write(f"Download attempt failed ({(extra or {}).get('extractor_args') or 'usual way'}, "
+                         f"yt-dlp {yt_dlp.version.__version__}): {e}\n" + "\n".join(notes.lines[:10]))
             raise
         title = info.get("title") or "interview"
     path = next((p for p in wd.glob("source.*") if p.suffix.lower() in

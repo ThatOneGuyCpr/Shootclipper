@@ -64,6 +64,7 @@ DEFAULTS = {
     "screen_model": "auto-haiku",  # small model that reads captions to find the stories
     "find_match_end": True,          # find each 2K capture's winner screen instead of using the end of the file
     "speaker_tracking": True,        # on shots with several people, crop to whoever is talking
+    "part_matches": "one",             # two-part clips: one 2K match across both, or "each" gets its own
     "no_2k_match": "bin",              # bin = wait in the 2K bin for a capture; face = render without 2K
     "old_school_share": "half",        # third | half | most: share of found interviews that are old shoots
     "pick_mode": "ask",              # ask = Make clips shows found interviews to choose from; auto = picks

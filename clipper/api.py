@@ -497,6 +497,7 @@ class Api:
                 continue    # the video was deleted: its clips can't be previewed or re-cut
             clips = [{
                 "id": c["id"], "title": c["title"], "rating": c["rating"], "status": c["status"],
+                "part": c.get("part") or 0,
                 "start": c["start"], "end": c["end"], "framing": c["framing"],
                 "timely": c["why"].startswith("[Timely"),
                 # Only worth flagging while the clip can still be changed.
@@ -551,6 +552,9 @@ class Api:
             "repeat": self._repeat_of(c),
             "hook_shown": render.shows_hook(self._cfg, c),
             "part": c.get("part") or 0, "partner": (parts.partner(c) or {}).get("id"),
+            "own_match": bool(c.get("own_match")), "matchup": twokbin.matchup(c),
+            # With a match each, the capture this part would get by itself, if there is one.
+            "own_next": Path(parts.pick(self._cfg, c)).name if c.get("own_match") else "",
             "preview_url": self._preview(c),
             "game_off": self._game_off(c),
         }
@@ -642,11 +646,16 @@ class Api:
         if not self._cfg.get("gameplay_dir"):
             raise RuntimeError("Set your 2K footage folder in Settings first.")
         c = db.get_clip(int(cid))
-        iv = db.get_interview(c["interview_id"])
-        g = pipeline.match_gameplay(self._cfg, c, iv, transcribe.load(iv["workdir"]))
+        if c.get("gameplay") and parts.partner(c) and not c.get("own_match"):
+            c = dict(c, part=0)          # a fresh look, not just whatever the other part has
+        g = pipeline.match_gameplay(self._cfg, c)
+        if not g and parts.off_limits(self._cfg, c):
+            raise RuntimeError(f"There's no other capture of {twokbin.matchup(c)}, and the other part has the one there "
+                               "is. Change the match, choose a file, or send this part to the 2K bin.")
         if not g:
             raise RuntimeError("No capture matched. Name files after the matchup, like “Ventura vs Hogan.mp4”.")
-        db.update_clip(int(cid), gameplay=g, framing="split", gameplay_pinned=0)
+        db.update_clip(int(cid), framing="split")
+        parts.update(int(cid), gameplay=g, gameplay_pinned=0)
         return Path(g).name
 
     @exposed
@@ -655,7 +664,8 @@ class Api:
                              directory=self._cfg.get("gameplay_dir") or "")
         if not files:
             return ""
-        db.update_clip(int(cid), gameplay=files[0], framing="split", gameplay_pinned=1)
+        db.update_clip(int(cid), framing="split")
+        parts.update(int(cid), gameplay=files[0], gameplay_pinned=1)
         return Path(files[0]).name
 
     @exposed
@@ -664,7 +674,12 @@ class Api:
         with self._lock:
             if self._busy:
                 raise RuntimeError(f"{self._label} is still running. Press Stop first, or wait for it.")
-        if db.get_clip(cid)["status"] not in ("rendered", "scheduled", "posted"):
+        c = db.get_clip(cid)
+        if c["framing"] == "split" and c.get("own_match") and parts.partner(c) \
+                and not (c.get("gameplay") and Path(c["gameplay"]).exists()) and not parts.pick(self._cfg, c):
+            raise RuntimeError(f"Part {c['part']} needs a 2K capture of its own. Choose a file, change the match, "
+                               "send it to the 2K bin, or switch it to Face only.")
+        if c["status"] not in ("rendered", "scheduled", "posted"):
             db.update_clip(cid, status="approved")
 
         def job():
@@ -690,6 +705,13 @@ class Api:
         self._log(f"Split “{c['title']}” into two parts")
         self._bump()
         return list(ids)
+
+    @exposed
+    def part_matches(self, cid, each):
+        """One 2K match across both parts, or a match each. Returns the parts to render again."""
+        stale = parts.set_matches(self._cfg, db.get_clip(int(cid)), bool(each))
+        self._bump()
+        return stale
 
     @exposed
     def hook_options(self, cid):
@@ -822,7 +844,7 @@ class Api:
                 return
             used = twokbin.attach(self._cfg, still, path, self._log)
             self._log(f"✓ Recorded {matchup} ({util.ts(seconds)}) and attached {Path(used).name}")
-            need = max(c["end"] - c["start"] for c in map(db.get_clip, still)) \
+            need = max(c["end"] - c["start"] + parts.seconds_after(c) for c in map(db.get_clip, still)) \
                 * float(self._cfg.get("gameplay_speed", 2.0) or 2.0)
             if seconds < need:
                 self._log(f"   ⚠ The longest clip needs {util.ts(need)}, so this one will run out. Record another "

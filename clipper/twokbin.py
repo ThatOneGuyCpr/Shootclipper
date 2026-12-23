@@ -35,6 +35,8 @@ def file_name(label):
 
 
 def _key(clip):
+    if clip.get("own_match") and parts.partner(clip):
+        return ("part", clip["id"])         # needs a match of its own, so it gets its own card
     return frozenset(re.sub(r"[^a-z0-9]+", " ", n.lower()).strip() for n in names(clip)) or frozenset({"?"})
 
 
@@ -47,14 +49,39 @@ def capture_for(cfg, clip):
     attached = clip.get("gameplay") or ""
     if attached and Path(attached).exists():
         return attached
-    return gameplay.pick(cfg.get("gameplay_dir", ""), clip)
+    return parts.pick(cfg, clip)
+
+
+def _part_card(g):
+    """(this part, the other one) when the card is for one part's own match."""
+    c = g["clips"][0]
+    other = parts.partner(c) if c.get("own_match") else None
+    return (c, other) if other else (None, None)
+
+
+def _new_name(cfg, g):
+    """What to call the recording. The two parts can be the same two wrestlers, so number them."""
+    name = file_name(g["matchup"])
+    c, other = _part_card(g)
+    if c and set(names(c)) == set(names(other)):
+        folder, stem, n = Path(cfg.get("gameplay_dir") or "."), Path(name).stem, 2
+        if c["part"] == 2 or (folder / name).exists():
+            while (folder / f"{stem} {n}.mp4").exists():
+                n += 1
+            name = f"{stem} {n}.mp4"
+    return name
+
+
+def _note(g):
+    c, other = _part_card(g)
+    return f"Part {c['part']} has its own match. Record a different one from Part {other['part']}'s." if c else ""
 
 
 def groups(cfg):
     """Bin clips grouped by matchup, each with the capture that will be used (if any)."""
     speed = float(cfg.get("gameplay_speed", 2.0) or 2.0)
     out = {}
-    for c in clips():
+    for c in sorted(clips(), key=lambda c: c.get("part") == 2):       # Part 1 gets first pick of captures
         g = out.setdefault(_key(c), {"matchup": matchup(c), "names": names(c), "clips": []})
         g["clips"].append(c)
     result = []
@@ -70,7 +97,7 @@ def groups(cfg):
                     db.update_clip(c["id"], gameplay=capture)
         longest = max(c["end"] - c["start"] + parts.seconds_after(c) for c in g["clips"])
         result.append({
-            "matchup": g["matchup"], "names": g["names"], "file_name": file_name(g["matchup"]),
+            "matchup": g["matchup"], "names": g["names"], "file_name": _new_name(cfg, g), "note": _note(g),
             "capture": capture, "capture_name": Path(capture).name if capture else "",
             "need_seconds": round(longest * speed), "speed": speed,
             "clips": [{"id": c["id"], "title": c["title"], "interview": c["interview_title"],
@@ -94,12 +121,12 @@ def take_out(clip_ids):
 
 def set_matchup(clip_ids, text):
     """Change who the match should be between ("Hogan vs Ventura", or one name)."""
-    parts = [p.strip() for p in re.split(r"\s+(?:vs\.?|v\.?|versus|and|&)\s+|,", text or "", flags=re.I) if p.strip()]
-    if not parts:
+    who = [p.strip() for p in re.split(r"\s+(?:vs\.?|v\.?|versus|and|&)\s+|,", text or "", flags=re.I) if p.strip()]
+    if not who:
         raise ValueError("Type the matchup, like “Hulk Hogan vs Jesse Ventura”.")
     for cid in clip_ids:
-        db.update_clip(int(cid), gameplay_hint=", ".join(parts[:2]), gameplay="")
-    return " vs ".join(parts[:2]) if len(parts) > 1 else f"{parts[0]} vs anyone"
+        parts.update(int(cid), gameplay_hint=", ".join(who[:2]), gameplay="", gameplay_pinned=0)
+    return " vs ".join(who[:2]) if len(who) > 1 else f"{who[0]} vs anyone"
 
 
 def attach(cfg, clip_ids, path, log=None):
@@ -133,7 +160,8 @@ def attach(cfg, clip_ids, path, log=None):
                 shutil.copy2(src, dst)
             use = dst
     for cid in clip_ids:
-        db.update_clip(int(cid), gameplay=str(use), framing="split")
+        db.update_clip(int(cid), framing="split")
+        parts.update(int(cid), gameplay=str(use))
     return str(use)
 
 

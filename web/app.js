@@ -335,7 +335,7 @@ function renderClipList() {
     `<div class="iv-group"><span title="${esc(i.title)}">${esc(i.title)}</span><button class="iv-x" data-clear="${i.id}" title="Remove all of this interview's clips from Review" aria-label="Remove all clips from ${esc(i.title)}">✕</button></div>` + i.clips.map(c => {
       const chip = { approved: "ok", rendered: "ok", scheduled: "ok", posted: "", rejected: "", needs_2k: "warn" }[c.status];
       const st = c.status === "suggested" ? "" : `<span class="chip ${chip || ""}">${c.status === "needs_2k" ? "in 2K bin" : c.status}</span>`;
-      return `<button class="clip ${c.id === R.cid ? "on" : ""} ${c.status}" data-cid="${c.id}"><div class="clip-title">${esc(c.title)}</div><div class="clip-meta">${stars(c.rating)}<span class="clip-len ${c.short ? "short" : ""}" ${c.short ? 'title="Under a minute: TikTok won\'t pay for it"' : ""}>${fmt(c.end - c.start)}</span>${c.timely ? '<span class="chip hot">timely</span>' : ""}${c.short ? '<span class="chip warn short-chip" title="TikTok only pays for videos over a minute">under 1:00</span>' : ""}${c.repeat ? '<span class="chip" title="Retells a story you already have">repeat</span>' : ""}${st}</div></button>`;
+      return `<button class="clip ${c.id === R.cid ? "on" : ""} ${c.status}" data-cid="${c.id}"><div class="clip-title">${esc(c.title)}</div><div class="clip-meta">${stars(c.rating)}${c.part ? `<span class="chip">Part ${c.part}</span>` : ""}<span class="clip-len ${c.short ? "short" : ""}" ${c.short ? 'title="Under a minute: TikTok won\'t pay for it"' : ""}>${fmt(c.end - c.start)}</span>${c.timely ? '<span class="chip hot">timely</span>' : ""}${c.short ? '<span class="chip warn short-chip" title="TikTok only pays for videos over a minute">under 1:00</span>' : ""}${c.repeat ? '<span class="chip" title="Retells a story you already have">repeat</span>' : ""}${st}</div></button>`;
     }).join("")).join("") : `<div class="empty">Nothing to review yet. Clips appear here after an interview has been analyzed.</div>`;
 }
 function showEditor(on) {
@@ -427,11 +427,23 @@ function setMode(mode) {
   $("#finishedPane").hidden = mode !== "finished";
   if (mode === "source") $("#outVideo").pause(); else $("#srcVideo").pause();
 }
+/** Two-part clips: one 2K match across both, or a match each. */
+function showPartMatch() {
+  const d = R.d, on = !!(d && d.part && d.partner && R.framing === "split");
+  $("#partRow").hidden = !on;
+  if (!on) return;
+  $$("#partSeg button").forEach(b => b.classList.toggle("on", !!b.dataset.each === d.own_match));
+  $("#partHint").innerHTML = d.own_match
+    ? `Part ${d.part} shows ${esc(d.matchup)}, with its own finish. <button class="link" id="partChange">Change match</button>`
+    : "The match runs through both parts and finishes at the end of Part 2.";
+}
 function setFraming(f, save = true) {
   $$("#framingSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === f));
   R.framing = f;
   $("#gpRow").hidden = f !== "split";
-  $("#gpName").textContent = R.d && R.d.gameplay_name ? R.d.gameplay_name : (R.d && R.d.clip.gameplay_hint ? `Auto: ${R.d.clip.gameplay_hint}` : "Matched by name at render");
+  showPartMatch();
+  $("#gpName").textContent = R.d && R.d.gameplay_name ? R.d.gameplay_name
+    : R.d && R.d.own_match && R.d.partner ? (R.d.own_next ? `Auto: ${R.d.own_next}` : "No capture yet") : (R.d && R.d.clip.gameplay_hint ? `Auto: ${R.d.clip.gameplay_hint}` : "Matched by name at render");
   if (save) queueSave();
 }
 
@@ -755,6 +767,22 @@ function wireReview() {
   v.onerror = () => { if (R.d && R.d.source_url && !R.d.is_proxy) playerMessage("This file's format won't play in the built-in player. Rendering still works.", true); };
   v.onseeked = () => { $("#tcNow").textContent = fmt(v.currentTime, 1); drawTimeline(); };
   $("#toBinBtn").onclick = async () => { await flushSave(); const m = await attempt(() => call("bin_add", R.cid)); if (m) { toast(`In the 2K bin: record ${m}`); $("#toBinBtn").hidden = true; loadReview(true); } };
+  $("#partSeg").onclick = async e => {
+    const b = e.target.closest("button"); if (!b || !!b.dataset.each === R.d.own_match) return;
+    await flushSave();
+    const cid = R.cid, stale = await attempt(() => call("part_matches", cid, !!b.dataset.each));
+    if (!stale) return;
+    if (stale.length) toast(`Render Part ${stale.join(" and Part ")} again to use this.`);
+    await selectClip(cid);
+  };
+  $("#partHint").onclick = async e => {
+    if (!e.target.closest("#partChange")) return;
+    const cid = R.cid, now = R.d.matchup;
+    const next = prompt(`Who should Part ${R.d.part}'s 2K match be between?`, now.replace(/ vs anyone$/, ""));
+    if (!next || !next.trim() || next.trim() === now) return;
+    await flushSave();
+    if (await attempt(() => call("bin_matchup", [cid], next.trim()))) await selectClip(cid);
+  };
   $("#gpAuto").onclick = async () => { await flushSave(); const n = await attempt(() => call("auto_match", R.cid)); if (n) { R.d.gameplay_name = n; setFraming("split", false); R.framing = "split"; toast("Matched " + n); } };
   $("#gpChoose").onclick = async () => { await flushSave(); const n = await attempt(() => call("choose_gameplay", R.cid)); if (n) { R.d.gameplay_name = n; setFraming("split", false); } };
   $("#renderBtn").onclick = async () => {
@@ -869,6 +897,7 @@ async function loadBin() {
         <h3 class="bin-matchup" data-b="rename" data-ids="${ids}" title="Click to change who the match is between">${esc(g.matchup)}</h3>
         <span class="bin-count">${g.clips.length} ${many ? "clips" : "clip"}</span>
       </header>
+      ${g.note ? `<p class="bin-need">${esc(g.note)}</p>` : ""}
       <p class="bin-need">Record at least <b>${fmt(g.need_seconds)}</b> of the match, ending on the winner screen. It plays at ${g.speed}x, so that covers the longest clip. Recording it yourself? Save it as <code>${esc(g.file_name)}</code> <button class="link" data-b="copyname" data-name="${esc(g.file_name)}">Copy name</button></p>
       ${cap}
       <div class="bin-rec" data-rec="${ids}" hidden></div>
@@ -1073,6 +1102,7 @@ const SETTINGS = [
   ]],
   ["2K footage", [
     { key: "gameplay_dir", label: "2K captures folder", type: "folder", hint: "Name captures after the matchup, like “Ventura vs Hogan.mp4”, or keep a folder per wrestler." },
+    { key: "part_matches", label: "2K for two-part clips", type: "select", options: [["one", "One match across both parts"], ["each", "A match for each part"]], hint: "How new two-part clips start out. You can switch any story in Review." },
     { key: "no_2k_match", label: "When no capture matches", type: "select", options: [["bin", "Wait in the 2K bin for me to record it"], ["face", "Render without 2K"]], hint: "Applies to clips Make clips picks when the layout calls for 2K." },
     { key: "gameplay_speed", label: "2K speed", type: "number", unit: "x", step: "0.05", hint: "Every capture plays at this speed. The match is timed so the finish lands as the clip ends." },
     { key: "framing_mode", label: "Layout for Make clips", type: "select", options: [["split when matched", "2K on top when a capture matches"], ["alternate", "Alternate, to compare views"], ["face only", "Face only"]] },

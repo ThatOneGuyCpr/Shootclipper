@@ -1,3 +1,5 @@
-- Remove a whole interview from Review: there's an X beside each interview's name in the clip list. It asks first, and tells you if any of the clips are in the 2K bin. Finished, scheduled and posted clips stay in Library, and the interview stays on Home; opening it from there brings it back to Review.
-- The numbers on Review and Library now update right away, and Review's no longer counts clips whose video is gone.
-- Review's player clears when there's nothing left to review.
+- Two-part clips can use two different 2K matches. In Review, pick "One match" or "A match each" under the layout. With a match each, both parts get their own capture and their own finish, and you can change who's in either one.
+- In the 2K bin, each part with its own match gets its own card, and the app won't give both parts the same recording by itself.
+- Settings has a "2K for two-part clips" choice for how new ones start out.
+- With one match, choosing a capture for either part now sets both, so the footage always lines up.
+- Part 1 and Part 2 are labeled in the clip list.
