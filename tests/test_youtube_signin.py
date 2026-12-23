@@ -40,14 +40,14 @@ def test_deno_is_fetched_checked_and_handed_to_yt_dlp(cfg, monkeypatch, tmp_path
 def _fake_download(monkeypatch, fail_without_cookies=True, fail_with_cookies=False):
     calls = []
 
-    def fake(interview, log, extra=None):
+    def fake(interview, log, extra=None, **kw):
         calls.append(dict(extra or {}))
         if (not extra and fail_without_cookies) or (extra and fail_with_cookies):
             raise RuntimeError("ERROR: " + BOT)
         return "source.mp4", "Rowan on CVV"
     monkeypatch.setattr(ingest, "_download", fake)
     monkeypatch.setattr(ingest.jsruntime, "ensure", lambda log=None: "deno")
-    monkeypatch.setattr(ytdlp, "update", lambda log=None: None)
+    monkeypatch.setattr(ytdlp, "update", lambda log=None, preview=False: None)
     return calls
 
 
@@ -86,19 +86,19 @@ def test_other_failures_dont_use_the_sign_in(cfg, monkeypatch, tmp_path):
     cfg.update(youtube_signin="file", youtube_cookies_file=str(cookies))
     calls = []
 
-    def fake(interview, log, extra=None):
+    def fake(interview, log, extra=None, **kw):
         calls.append(extra)
         raise RuntimeError("ERROR: [youtube] x: Video unavailable")
     monkeypatch.setattr(ingest, "_download", fake)
     monkeypatch.setattr(ingest.jsruntime, "ensure", lambda log=None: "")
-    monkeypatch.setattr(ytdlp, "update", lambda log=None: None)
+    monkeypatch.setattr(ytdlp, "update", lambda log=None, preview=False: None)
     with pytest.raises(RuntimeError, match="Video unavailable"):
         ingest.download({"url": "u"}, print, cfg)
     assert calls == [None]
 
 
 def test_stop_still_stops(cfg, monkeypatch):
-    def fake(interview, log, extra=None):
+    def fake(interview, log, extra=None, **kw):
         raise jobs.Cancelled()
     monkeypatch.setattr(ingest, "_download", fake)
     monkeypatch.setattr(ingest.jsruntime, "ensure", lambda log=None: "")

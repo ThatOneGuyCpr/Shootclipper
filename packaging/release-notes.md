@@ -1,1 +1,2 @@
-- ShootClipper has its own top bar, with minimize, maximize and close, that matches the app in light and dark. Dragging, snapping, double-click to maximize and resizing from any edge work as before.
+- When YouTube refuses a download ("HTTP Error 403: Forbidden"), ShootClipper no longer stops at the first try. It tries YouTube's other routes, then your YouTube sign-in if you've set one up, then newer versions of the downloader, including previews.
+- If nothing works, the error says what to try next and which links were refused.

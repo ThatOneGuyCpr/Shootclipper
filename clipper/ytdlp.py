@@ -6,7 +6,9 @@ next Shoot Clipper release. Instead, the app fetches newer yt-dlp versions itsel
 official package from PyPI (checked against PyPI's SHA-256), unpacked into
 %APPDATA%\\ShootClipper\\yt-dlp and loaded in place of the built-in copy.
 
-It checks once a day, and straight away when a download fails. If a fetched copy won't
+It checks once a day, and straight away when a download fails. If YouTube refuses every way in
+and there's no newer release, it takes yt-dlp's nightly preview from the same place, which is
+where YouTube fixes land first; the next real release replaces it. If a fetched copy won't
 load, it is thrown away and the built-in one is used.
 
 Everything that uses yt-dlp goes through `session()`, which is also what makes swapping
@@ -41,6 +43,7 @@ def _dir():
 
 
 def _vtuple(v):
+    v = re.sub(r"\.dev\d+$", "", v or "")          # PyPI's name for a nightly has this; yt-dlp's own doesn't
     return tuple(int(x) for x in re.findall(r"\d+", v or "")) or (0,)
 
 
@@ -132,16 +135,19 @@ def _get(url, timeout=30):
         return r.read()
 
 
-def update(log=None):
-    """Fetch the newest yt-dlp from PyPI if it beats the one in use. Returns the new
-    version string, or None if there was nothing newer (or it couldn't be fetched)."""
+def update(log=None, preview=False):
+    """Fetch the newest yt-dlp from PyPI if it beats the one in use (preview: nightlies count too).
+    Returns the new version string, or None if there was nothing newer (or it couldn't be fetched)."""
     try:
         current = version()
         info = json.loads(_get(PYPI))
-        latest = info["info"]["version"]
+        latest, files = info["info"]["version"], info["urls"]
+        if preview:
+            latest, files = max(((v, [f for f in fs if not f.get("yanked")]) for v, fs in info["releases"].items()
+                                 if any(not f.get("yanked") for f in fs)), key=lambda r: _vtuple(r[0]))
         if _vtuple(latest) <= _vtuple(current):
             return None
-        wheel = next(f for f in info["urls"] if f["packagetype"] == "bdist_wheel"
+        wheel = next(f for f in files if f["packagetype"] == "bdist_wheel"
                      and f["filename"].endswith("py3-none-any.whl"))
         blob = _get(wheel["url"], timeout=120)
         if hashlib.sha256(blob).hexdigest() != wheel["digests"]["sha256"]:
@@ -189,6 +195,27 @@ def asked_to_sign_in(err):
     """YouTube's "Sign in to confirm you're not a bot" (and its age/sign-in cousins)."""
     t = str(err).lower()
     return "not a bot" in t or "sign in to confirm" in t or "--cookies" in t
+
+
+def refused(err):
+    """YouTube gave a link and then wouldn't serve it."""
+    t = str(err).lower()
+    return "403" in t and "forbidden" in t
+
+
+def maybe_outdated(err):
+    """Failures that a newer yt-dlp can fix, as opposed to a private or deleted video."""
+    t = str(err).lower()
+    return refused(err) or "format is not available" in t or "no video formats" in t
+
+
+def refused_hint(cfg):
+    """What's left to try when every route was refused."""
+    tip = ("YouTube refused this video every way the app knows. That's often temporary or tied to your "
+           "connection: turn off any VPN, wait an hour or so, then press Retry.")
+    if not cookie_opts(cfg):
+        tip += " Setting up YouTube sign-in in Settings > Posting and files gives it one more way in."
+    return tip
 
 
 def cookie_opts(cfg):

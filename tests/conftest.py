@@ -65,7 +65,7 @@ def clean_state(tmp_path, monkeypatch):
         c.execute("DELETE FROM usage")
     monkeypatch.setattr(config, "get_api_key", lambda: "sk-test")
     # No test may reach PyPI for a newer yt-dlp; test_ytdlp.py opts back in with a fake.
-    monkeypatch.setattr(ytdlp, "update", lambda log=None: None)
+    monkeypatch.setattr(ytdlp, "update", lambda log=None, preview=False: None)
     monkeypatch.setattr(ytdlp, "update_if_due", lambda log=None: None)
     yield
     jobs.reset()
