@@ -18,6 +18,7 @@ import sys
 from . import applog
 
 WM_CLOSE, WM_NCCALCSIZE, WM_NCDESTROY = 0x0010, 0x0083, 0x0082
+WM_SIZE, WM_WINDOWPOSCHANGING, WM_WINDOWPOSCHANGED = 0x0005, 0x0046, 0x0047
 WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WM_GRAB = 0x00A1, 0x0112, 0x8000 + 77
 SC_MINIMIZE, SC_MAXIMIZE, SC_RESTORE = 0xF020, 0xF030, 0xF120
 GRAB = {"move": 2, "top": 12, "topleft": 13, "topright": 14}       # HTCAPTION, HTTOP, ...
@@ -92,8 +93,29 @@ def _take_caption(hwnd):
                 setattr(rect, name, getattr(rect, name) + (2 if edge < 2 else -2))
         return 0
 
+    was = {"away": False, "returning": False}       # away: maximized or minimized
+
+    def moved(h, msg, w, l):
+        """Coming back from maximized or minimized, WinForms sets the size again itself and adds
+        a caption's height, so the window would grow each time. Windows already has it right:
+        ignore any resizing asked for during that moment (see WM_WINDOWPOSCHANGING)."""
+        away = bool(user.IsZoomed(h) or user.IsIconic(h))
+        if was["returning"] or away or not was["away"]:
+            was["away"] = away
+            return com.DefSubclassProc(h, msg, w, l)
+        was["returning"] = True
+        try:
+            return com.DefSubclassProc(h, msg, w, l)
+        finally:
+            was.update(away=False, returning=False)
+
     def proc(h, msg, w, l, _id, _data):
         try:
+            if msg in (WM_SIZE, WM_WINDOWPOSCHANGED):
+                return moved(h, msg, w, l)
+            if msg == WM_WINDOWPOSCHANGING and was["returning"]:
+                flags = ctypes.c_uint.from_address(l + 2 * ctypes.sizeof(ctypes.c_void_p) + 16)
+                flags.value |= 0x3          # SWP_NOSIZE | SWP_NOMOVE
             if msg == WM_NCCALCSIZE:
                 return calc(h, w, l)
             if msg == WM_GRAB:
