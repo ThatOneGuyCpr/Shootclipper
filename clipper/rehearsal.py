@@ -336,6 +336,18 @@ def run(out_path, sample, folder):
         result = []
 
         def drive(window):
+            # A cold start on a busy build machine can take a while (.NET, WebView2, virus scan).
+            # pywebview's own limit is 20 seconds, and closing a window that isn't there yet does
+            # nothing, so wait here; and if it never comes, say what every thread is doing.
+            start = time.time()
+            if not window.events.loaded.wait(180):
+                import faulthandler
+                with open(out_path, "a", encoding="utf-8") as f:
+                    f.write("FAIL the window didn't open in 3 minutes. What each thread was doing:\n")
+                    f.flush()
+                    faulthandler.dump_traceback(f, all_threads=True)
+                os._exit(1)
+            r.lines.append(f"     the window took {time.time() - start:.0f} s to open")
             try:
                 result.append(r.step("desktop window", lambda: r.window(window)))
                 result.append(r.step("title bar", lambda: r.title_bar(window)))
