@@ -1,0 +1,5 @@
+ok   open the app: port 63182 (1 s)
+ok   desktop window: home, review, bin, library, post, settings (17 s)
+ok   title bar: drag, resize, maximize, minimize, restore, close (11 s)
+ok   open the window: closed cleanly (30 s)
+PASSED
