@@ -1,3 +1,1 @@
-- Remove a whole interview from Review: there's an X beside each interview's name in the clip list. It asks first, and tells you if any of the clips are in the 2K bin. Finished, scheduled and posted clips stay in Library, and the interview stays on Home; opening it from there brings it back to Review.
-- The numbers on Review and Library now update right away, and Review's no longer counts clips whose video is gone.
-- Review's player clears when there's nothing left to review.
+- ShootClipper has its own top bar, with minimize, maximize and close, that matches the app in light and dark. Dragging, snapping, double-click to maximize and resizing from any edge work as before.

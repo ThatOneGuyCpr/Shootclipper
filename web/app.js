@@ -1234,6 +1234,35 @@ function wireSettings() {
   });
 }
 
+// ── title bar ──────────────────────────────────────────────────────────────
+function wireTitlebar() {
+  const root = document.documentElement, frame = root.dataset.frame;
+  if (!frame) return;                       // in a browser, or Windows kept its own bar
+  const act = what => attempt(() => call("window_action", what));
+  $$("[data-win]").forEach(b => b.onclick = () => act(b.dataset.win));
+  $("#tbEdge").onmousedown = e => {
+    if (e.button) return;
+    act(e.clientX < 12 ? "topleft" : e.clientX > innerWidth - 12 ? "topright" : "top");
+  };
+  if (frame === "page") {                   // no native drag regions: ask Windows to move us
+    const empty = e => !e.button && !e.target.closest("button, .tb-edge");
+    $("#titlebar").addEventListener("mousedown", e => { if (empty(e) && e.detail === 1) act("move"); });
+    $("#titlebar").addEventListener("dblclick", e => { if (empty(e)) act("maximize"); });
+  }
+  const look = async () => {
+    const st = await call("window_state").catch(() => null);
+    if (!st) return;
+    root.classList.toggle("maximized", st.maximized);
+    const b = $("[data-win=maximize]");
+    b.title = st.maximized ? "Restore" : "Maximize"; b.setAttribute("aria-label", b.title);
+  };
+  let timer;
+  window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(look, 60); });
+  window.addEventListener("focus", () => root.classList.remove("inactive"));
+  window.addEventListener("blur", () => root.classList.add("inactive"));
+  look();
+}
+
 // ── boot ───────────────────────────────────────────────────────────────────
 function boot() {
   paintIcons();
@@ -1243,6 +1272,7 @@ function boot() {
   $("#logBtn").onclick = () => { const d = $("#drawer"); d.hidden = !d.hidden; $("#logBtn").setAttribute("aria-expanded", String(!d.hidden)); if (!d.hidden) d.scrollTop = d.scrollHeight; drawTimeline(); };
   $("#updBtn").onclick = async () => { const m = await attempt(() => call("install_update")); if (m) toast(m); poll(); };
   wireHome(); wireReview(); wireLibrary(); wireBin(); wireDesk(); wireSettings();
+  wireTitlebar();
   showEditor(false);
   applyTheme(document.documentElement.dataset.theme || "system");
   const hash = location.hash.slice(1);
