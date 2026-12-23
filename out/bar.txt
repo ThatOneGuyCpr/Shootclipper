@@ -1,0 +1,11 @@
+ok   open the app: port 59749 (1 s)
+ok   desktop window: skipped (6 s)
+ok   title bar: 
+nc +1: (60, 80, 960, 680) held (60, 80, 960, 680) after (60, 80, 960, 680) js ['pointerdown tbEdge 292,1', 'mousedown tbEdge 292,1', 'mouseup  292,-35']
+nc +2: (60, 80, 960, 680) held (60, 80, 960, 680) after (60, 80, 960, 680) js ['pointerdown tbEdge 292,2', 'mousedown tbEdge 292,2', 'mouseup  292,-34']
+nc +3: (60, 80, 960, 680) held (60, 80, 960, 680) after (60, 80, 960, 680) js ['pointerdown tbEdge 292,3', 'mousedown tbEdge 292,3', 'mouseup  292,-33']
+sys +1: (60, 80, 960, 680) held (60, 80, 960, 680) after (60, 80, 960, 680) js ['pointerdown tbEdge 292,1', 'mousedown tbEdge 292,1', 'mouseup  292,-35']
+sys +2: (60, 80, 960, 680) held (60, 80, 960, 680) after (60, 80, 960, 680) js ['pointerdown tbEdge 292,2', 'mousedown tbEdge 292,2', 'mouseup  292,-34']
+sys +3: (60, 80, 960, 680) held (60, 80, 960, 680) after (60, 80, 960, 680) js ['pointerdown tbEdge 292,3', 'mousedown tbEdge 292,3', 'mouseup  292,-33'] (20 s)
+ok   open the window: closed cleanly (28 s)
+PASSED
