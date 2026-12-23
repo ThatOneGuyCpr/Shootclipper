@@ -135,6 +135,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
           Get-ChildItem dist\*.exe | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
 
+      # A dress rehearsal: install the finished installer the way you would, check that the app
+      # opens, then have the installed app make, bin, render and schedule clips from a sample
+      # interview (clipper/rehearsal.py). A failure here stops the release.
+      - name: Rehearse on the installed app
+        timeout-minutes: 25
+        run: |
+          $setup = Get-ChildItem dist\ShootClipper-Setup-*.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Shoot Clipper\ShootClipper.exe"
+          if (-not (Test-Path $exe)) { throw "The installer didn't install the app" }
+          Start-Sleep -Seconds 15
+          $running = Get-Process ShootClipper -ErrorAction SilentlyContinue
+          if (-not $running) { throw "The app didn't stay open after installing" }
+          Write-Host "Installed, and the app opened"
+          $running | Stop-Process -Force
+          $report = "$env:RUNNER_TEMP\rehearsal.txt"
+          $sample = (Resolve-Path packaging\rehearsal\interview.mp4).Path
+          $p = Start-Process -FilePath $exe -ArgumentList "--rehearse", "`"$report`"", "`"$sample`"" -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report } else { Write-Host "No report written" }
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path $report) {
+              $text = (Get-Content $report | Select-Object -Last 60) -join "%0A"
+              Write-Host "::error title=Rehearsal failed::$text"
+            }
+            throw "Rehearsal failed (exit $($p.ExitCode))"
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: ShootClipper-Setup-${{ env.SC_VERSION }}

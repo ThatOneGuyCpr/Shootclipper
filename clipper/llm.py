@@ -1,6 +1,6 @@
 """Structured replies from Claude.
 
-Current models (Sonnet 5.5, Opus 5.5 and newer) reject forced tool use
+Current models (5.5 and newer) reject forced tool use
 (tool_choice "tool"/"any") with a 400, so structured data comes back through
 structured outputs instead: output_config.format with a JSON schema. The API
 guarantees the reply text parses against the schema.
@@ -102,8 +102,8 @@ def client():
 
 def cost(model, responses, searches=0):
     """Dollar cost of a list of responses at the listed prices."""
-    from . import config
-    pin, pout = config.MODEL_PRICES.get(model, (2.0, 10.0))
+    from . import models
+    pin, pout = models.price(model)
     total = searches * 0.01
     for r in responses:
         tin, tout = usage_tokens(r.usage)
@@ -123,6 +123,27 @@ def spend(kind, model, responses, searches=0):
     return total
 
 
+def with_fallback(model, ask):
+    """ask(model) -> response. If a model the app picked by itself turns the request down (not
+    on this key, or a setting it doesn't take), ask the previous version instead.
+    Returns (response, the model that answered)."""
+    from . import applog, models
+    while True:
+        try:
+            return ask(model), model
+        except jobs.Cancelled:
+            raise
+        except Exception as e:
+            status = getattr(e, "status_code", None)
+            # A 400 with a known cause (no credit, too long) isn't the model's fault.
+            blame = status == 404 or (status == 400 and explain(e, model) is None)
+            older = models.reject(model) if blame else ""
+            if not older:
+                raise
+            applog.write(f"{model} turned a request down ({str(e)[:200]}); using {older}")
+            model = older
+
+
 @friendly
 def structured(client, *, model, schema, messages, system=None, max_tokens=4000):
     """One call whose reply is a JSON object matching `schema`.
@@ -136,12 +157,16 @@ def structured(client, *, model, schema, messages, system=None, max_tokens=4000)
     kw = {"system": system} if system else {}
     fmt = {"format": {"type": "json_schema", "schema": api_schema(schema)}}
     responses = []
-    for attempt in range(2):
-        with client.messages.stream(model=model, max_tokens=max_tokens, messages=messages,
+
+    def ask(m):
+        with client.messages.stream(model=m, max_tokens=max_tokens, messages=messages,
                                     output_config=fmt, **kw) as stream:
             for _ in stream:
                 jobs.check()  # Stop works mid-reply too
-            resp = stream.get_final_message()
+            return stream.get_final_message()
+
+    for attempt in range(2):
+        resp, model = with_fallback(model, ask)
         responses.append(resp)
         if resp.stop_reason == "max_tokens" and attempt == 0:
             max_tokens = min(max_tokens * 2, 64000)

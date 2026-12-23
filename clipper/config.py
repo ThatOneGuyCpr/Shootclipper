@@ -25,7 +25,7 @@ DB_PATH = APP_DIR / "library.db"
 DEFAULTS = {
     "workspace": str(Path.home() / "ShootClipper"),
     "analysis_mode": "api",            # "api" or "paste"
-    "model": "claude-sonnet-5-5",
+    "model": "auto-sonnet",           # auto-sonnet | auto-opus (newest of that kind) or an exact model
     "whisper_model": "auto",           # auto | small | medium | large-v3-turbo | base
     "device": "auto",                  # auto | cpu | cuda
     "handle": "",                      # e.g. @yourchannel, printed in the watermark bar
@@ -57,11 +57,11 @@ DEFAULTS = {
     "gameplay_dir": "",              # folder of your own 2K captures
     "gameplay_speed": 2.0,           # fixed speed-up applied to every 2K capture
     "theme": "system",               # system | light | dark
-    "config_version": 3,
+    "config_version": 4,
     "framing_mode": "split when matched",  # split when matched | alternate (A/B test) | face only
     "transcribe_mode": "stories",    # stories = find the story sections from YouTube captions first and
                                      # transcribe only those; full = always transcribe everything
-    "screen_model": "claude-haiku-5-5",  # small model that reads captions to find the stories
+    "screen_model": "auto-haiku",  # small model that reads captions to find the stories
     "find_match_end": True,          # find each 2K capture's winner screen instead of using the end of the file
     "speaker_tracking": True,        # on shots with several people, crop to whoever is talking
     "no_2k_match": "bin",              # bin = wait in the 2K bin for a capture; face = render without 2K
@@ -71,8 +71,10 @@ DEFAULTS = {
     "cleanup_clips_days": 30,        # delete finished clip videos this long after rendering (0 = never)
 }
 
-# Prices per million tokens (input, output), from Anthropic's pricing page, Nov 2026.
+# Prices per million tokens (input, output), from Anthropic's pricing page, Dec 2026.
 MODEL_PRICES = {
+    "claude-sonnet-5-6": (2.00, 10.00),
+    "claude-opus-5-6": (4.00, 20.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-opus-5-5": (4.00, 20.00),
     "claude-haiku-5-5": (0.10, 0.50),
@@ -140,6 +142,13 @@ def load():
     if saved and saved.get("config_version", 1) < 3:
         cfg["open_folder_when_done"] = False      # the folder no longer opens by itself
         cfg["config_version"] = 3
+    if saved and saved.get("config_version", 1) < 4:
+        # Settings used to hold an exact model; now they follow the newest of the same kind.
+        cfg["model"] = {"claude-sonnet-5-5": "auto-sonnet", "claude-opus-5-5": "auto-opus"}.get(
+            cfg["model"], cfg["model"])
+        if cfg["screen_model"] == "claude-haiku-5-5":
+            cfg["screen_model"] = "auto-haiku"
+        cfg["config_version"] = 4
     Path(cfg["workspace"]).mkdir(parents=True, exist_ok=True)
     return cfg
 

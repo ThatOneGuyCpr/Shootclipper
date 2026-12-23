@@ -1,0 +1,230 @@
+"""A full dress rehearsal: the installed app makes real clips from a sample interview.
+
+The release workflow installs the finished installer on a Windows machine and runs
+    ShootClipper.exe --rehearse report.txt packaging\\rehearsal\\interview.mp4
+Everything is real (yt-dlp download from a local link, Whisper, captions, rendering, the 2K
+bin, the library, the desktop window) except Claude, which is fakeclaude.py, and YouTube.
+Nothing is published if a step fails. app.py points the app at a throwaway settings folder
+before this module is imported, so running it never touches a real library.
+"""
+import functools
+import http.server
+import subprocess
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from . import config, db, fakeclaude, transcribe, util
+
+HAVE = "Johnny Thunder vs Rex Malone"          # a capture that's already in the 2K folder
+NEED = "Johnny Thunder vs Duke Carver"         # one that isn't, so its clip goes to the bin
+
+
+def _clip(title, start, end, rating, wrestlers):
+    return {"title": title, "speaker": "Johnny Thunder", "start": start, "end": end, "rating": rating,
+            "crossover": False, "hook": "Whose boots are these?", "context_card": "",
+            "caption": f"{title} #wrestling", "hashtags": ["wrestling"], "framing": "face", "why": "Good story",
+            "flags": [], "series": "", "repeat_of": 0, "timely": "", "gameplay_wrestlers": wrestlers}
+
+
+def answers():
+    """What the stand-in for Claude says to each kind of question."""
+    return {
+        "clips": {"interview": {"speakers": ["Johnny Thunder"], "summary": "Road stories.",
+                                "copyright_risk": "low", "watermark": "none", "source_label": "2006 Interview"},
+                  "clips": [_clip("The rain boots", 0.5, 66.0, 5, ["Johnny Thunder", "Rex Malone"]),
+                            _clip("The chicken", 66.0, 133.0, 4, ["Johnny Thunder", "Duke Carver"]),
+                            _clip("Too short", 20.0, 40.0, 5, ["Johnny Thunder", "Rex Malone"])]},
+        "fixes": {"fixes": []},
+        "found": {"found": False, "kind": "none", "first": -1, "last": -1, "what_follows": ""},
+    }
+
+
+class Rehearsal:
+    def __init__(self, sample, folder):
+        self.sample = Path(sample).resolve()
+        self.folder = Path(folder)
+        self.game = self.folder / "2K"
+        self.game.mkdir(parents=True, exist_ok=True)
+        self.lines = []
+        self.api = self.port = self.iid = None
+
+    # ── helpers ─────────────────────────────────────────────────────────────
+
+    def call(self, name, *args):
+        out = getattr(self.api, name)(*args)
+        assert "error" not in out, f"{name}: {out['error']}"
+        return out["data"]
+
+    def wait(self, what, limit=900):
+        """Wait for the running job, and fail with the app's own error if it had one."""
+        end = time.time() + limit
+        while time.time() < end:
+            p = self.call("poll")
+            if not p["busy"]:
+                assert not p["error"], f"{what}: {p['error']}\n{self.log()}"
+                return
+            time.sleep(0.3)
+        raise AssertionError(f"{what} was still running after {limit} s\n{self.log()}")
+
+    def log(self):
+        return "\n".join(self.api._log_lines[-40:])
+
+    def capture(self, label, seconds=20):
+        path = self.game / f"{label}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"testsrc2=s=1280x720:r=30:d={seconds}", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-pix_fmt", "yuv420p", str(path)], check=True, creationflags=util.NO_WINDOW)
+        return path
+
+    def check_video(self, clip):
+        path = Path(clip["output_path"])
+        assert path.exists(), f"no video for “{clip['title']}”"
+        info = util.probe(path)
+        assert (info["width"], info["height"]) == (1080, 1920), info
+        assert info["duration"] >= 60, f"only {info['duration']:.1f} s long"
+        assert len(transcribe.load_audio(path)) > 50 * 16000, "the finished video has no sound"
+        assert path.with_suffix(".txt").read_text(encoding="utf-8").strip(), "no caption file"
+        return f"{path.name}, {info['duration']:.0f} s"
+
+    def clips(self, status):
+        return [c for c in db.list_clips() if c["status"] == status]
+
+    # ── the steps, in order ─────────────────────────────────────────────────
+
+    def open_app(self):
+        from . import server
+        from .api import Api
+        cfg = config.load()
+        cfg.update(workspace=str(self.folder / "workspace"), gameplay_dir=str(self.game), whisper_model="tiny",
+                   analysis_mode="api", auto_clips=2, minute_rule=True)
+        config.save(cfg)
+        self.api = Api()
+        _, self.port = server.start(self.api, 0)
+        return f"port {self.port}"
+
+    def add_link(self):
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(
+            _Quiet, directory=str(self.sample.parent)))
+        web.handle_error = lambda *a: None       # yt-dlp hangs up early after looking at a file
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.capture(HAVE, 140)
+        self.call("add_url", f"http://127.0.0.1:{web.server_address[1]}/{self.sample.name}", "None / unknown")
+        self.iid = db.list_interviews()[0]["id"]
+        return "queued"
+
+    def make_clips(self):
+        self.call("make_clips")
+        self.wait("Make clips")
+        iv = db.get_interview(self.iid)
+        assert iv["status"] == "done", f"interview ended as {iv['status']}: {iv['error']}\n{self.log()}"
+        got = {c["title"]: c["status"] for c in db.list_clips()}
+        assert got == {"The rain boots": "rendered", "The chicken": "needs_2k", "Too short": "suggested"}, \
+            f"{got}\n{self.log()}"
+        return f"{len(got)} clips"
+
+    def transcript(self):
+        text = transcribe.text_between(transcribe.load(db.get_interview(self.iid)["workdir"]), 0, 134).lower()
+        heard = [w for w in ("boots", "arena", "promoter", "chicken") if w in text]
+        assert len(heard) >= 2, f"Whisper heard: {text[:300]}"
+        return f"{len(text.split())} words, heard {', '.join(heard)}"
+
+    def first_video(self):
+        clip = self.clips("rendered")[0]
+        assert clip["framing"] == "split" and HAVE in clip["gameplay"], f"used {clip['gameplay'] or 'no 2K'}"
+        return self.check_video(clip)
+
+    def two_k_bin(self):
+        groups = self.call("bin_list")["groups"]
+        assert [g["matchup"] for g in groups] == [NEED], groups
+        self.capture(Path(groups[0]["file_name"]).stem, 140)
+        self.call("bin_render", [c["id"] for c in groups[0]["clips"]])
+        self.wait("Rendering from the 2K bin")
+        clip = next(c for c in self.clips("rendered") if c["title"] == "The chicken")
+        assert NEED in clip["gameplay"]
+        return self.check_video(clip)
+
+    def post(self):
+        first, second = [c["id"] for c in sorted(self.clips("rendered"), key=lambda c: c["id"])]
+        slot = self.call("schedule", first)
+        assert slot != self.call("schedule", second), "two clips got the same slot"
+        assert len(self.call("library", "scheduled")["items"]) == 2
+        self.call("mark_posted", first)
+        self.call("set_views", first, 1234)
+        assert self.call("library", "posted")["items"][0]["views"] == 1234
+        return slot
+
+    def window(self, window):
+        """Click through every screen of the real window and collect script errors."""
+        def js(code):
+            return window.evaluate_js(code)
+        end = time.time() + 60
+        while time.time() < end and not js("!!document.querySelector('.rail-btn')"):
+            time.sleep(0.5)
+        js("window.__errs = []; window.addEventListener('error', e => window.__errs.push(e.message));"
+           "window.addEventListener('unhandledrejection', e => window.__errs.push(String(e.reason))); 0")
+        seen = js("[...document.querySelectorAll('.rail-btn[data-view]')].map(b => b.dataset.view)")
+        assert seen and len(seen) >= 5, f"screens found: {seen}"
+        for view in seen:
+            js(f"document.querySelector('.rail-btn[data-view={view}]').click(); 0")
+            time.sleep(1.5)
+            size = js(f"(() => {{ const v = document.querySelector('#view-{view}');"
+                      " return v && !v.hidden ? v.innerText.trim().length : -1; })()")
+            assert size and size > 20, f"the {view} screen came up empty ({size})"
+        errs = js("window.__errs")
+        assert not errs, f"script errors: {errs}"
+        return ", ".join(seen)
+
+    # ── running ─────────────────────────────────────────────────────────────
+
+    def step(self, name, fn):
+        start = time.time()
+        try:
+            self.lines.append(f"ok   {name}: {fn()} ({time.time() - start:.0f} s)")
+            return True
+        except Exception:
+            self.lines.append(f"FAIL {name}\n{traceback.format_exc()}")
+            return False
+
+    def flow(self):
+        """Every step but the window. Stops at the first failure, since each builds on the last."""
+        return all(self.step(n, f) for n, f in (
+            ("open the app", self.open_app), ("add a link", self.add_link), ("make clips", self.make_clips),
+            ("transcript", self.transcript), ("finished video", self.first_video), ("2K bin", self.two_k_bin),
+            ("schedule and post", self.post)))
+
+
+class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def run(out_path, sample, folder):
+    """Called by app.py. Returns the exit code."""
+    import os
+    fake = fakeclaude.FakeClaude()
+    fake.answers = answers()
+    os.environ["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{fakeclaude.serve(fake).server_address[1]}"
+    r = Rehearsal(sample, folder)
+    ok = r.flow()
+    if ok:
+        result = []
+
+        def drive(window):
+            try:
+                result.append(r.step("desktop window", lambda: r.window(window)))
+            finally:
+                window.destroy()
+
+        def open_window():
+            import webview
+            w = webview.create_window("Shoot Clipper rehearsal", f"http://127.0.0.1:{r.port}/", js_api=r.api,
+                                      width=1380, height=900)
+            r.api._window = w
+            webview.start(drive, w)
+            return "closed cleanly"
+        ok = r.step("open the window", open_window) and result == [True]
+    r.lines.append("PASSED" if ok else "The rehearsal failed")
+    Path(out_path).write_text("\n".join(r.lines) + "\n", encoding="utf-8")
+    return 0 if ok else 1

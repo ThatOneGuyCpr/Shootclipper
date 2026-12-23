@@ -14,7 +14,7 @@ import json
 import re
 from pathlib import Path
 
-from . import config, jobs, jsruntime, llm, util, ytdlp
+from . import config, jobs, jsruntime, llm, models, util, ytdlp
 
 PAD_BEFORE, PAD_AFTER = 30.0, 25.0   # captions are rough, so take generous margins
 MERGE_GAP = 40.0                     # sections closer than this become one
@@ -227,16 +227,16 @@ def find_stories(cfg, title, cues, duration, client=None):
     client = client or llm.client()
     prompt = SCREEN_PROMPT.format(title=title or "(untitled)", length=util.ts(duration),
                                   captions=caption_lines(cues))
-    model = cfg.get("screen_model") or "claude-haiku-5-5"
+    model = models.small(cfg)
     try:
         result, responses = llm.structured(client, model=model, schema=SCREEN_SCHEMA, max_tokens=4000,
                                            messages=[{"role": "user", "content": prompt}])
     except jobs.Cancelled:
         raise
     except Exception as e:
-        if model == cfg.get("model") or "isn't available on this key" not in str(e):
+        if model == models.main(cfg) or "isn't available on this key" not in str(e):
             raise
-        model = cfg["model"]         # the small model isn't available on this key: use the main one
+        model = models.main(cfg)         # the small model isn't available on this key: use the main one
         result, responses = llm.structured(client, model=model, schema=SCREEN_SCHEMA, max_tokens=4000,
                                            messages=[{"role": "user", "content": prompt}])
     return (_clean_stories(result.get("stories"), duration), str(result.get("summary", "")),

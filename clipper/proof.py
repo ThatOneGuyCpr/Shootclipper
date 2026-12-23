@@ -8,7 +8,7 @@ wrong. Corrections are saved into the transcript, so each clip is checked once.
 It may only respell words. It can't add, drop or reorder them, so caption timing is
 untouched, and anything that would change the word count is ignored.
 """
-from . import config, db, jobs, llm, transcribe
+from . import config, db, jobs, llm, models, transcribe
 
 SCHEMA = {
     "type": "object",
@@ -61,7 +61,7 @@ def proofread(cfg, iv, clip, data, log, client=None):
         return 0
     names = config.load_names()
     numbered = " ".join(f"{i}:{w['w']}" for i, w in enumerate(words))
-    model = cfg.get("screen_model") or cfg["model"]
+    model = models.small(cfg)
     prompt = PROMPT.format(title=iv.get("title", ""), speaker=clip.get("speaker") or "unknown",
                            names=", ".join(names[:300]) or "(none)", words=numbered)
     try:
@@ -70,9 +70,9 @@ def proofread(cfg, iv, clip, data, log, client=None):
     except jobs.Cancelled:
         raise
     except Exception as e:
-        if model == cfg["model"] or "isn't available on this key" not in str(e):
+        if model == models.main(cfg) or "isn't available on this key" not in str(e):
             raise
-        model = cfg["model"]
+        model = models.main(cfg)
         result, responses = llm.structured(client or llm.client(), model=model, schema=SCHEMA,
                                            max_tokens=2000, messages=[{"role": "user", "content": prompt}])
     llm.spend("proofreading", model, responses)

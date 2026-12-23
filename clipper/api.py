@@ -14,9 +14,8 @@ import traceback
 from pathlib import Path
 from urllib.parse import quote
 
-from . import (applog, backup, encoder, cleanup, config, db, gameplay, ingest, jobs, jsruntime, news, pipeline, render, signals,
-               transcribe,
-               remind, twokbin, updater, util, ytdlp)
+from . import (applog, backup, cleanup, config, db, encoder, gameplay, ingest, jobs, jsruntime, models, news,
+               pipeline, remind, render, signals, transcribe, twokbin, updater, util, ytdlp)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -83,6 +82,7 @@ class Api:
         threading.Thread(target=lambda: backup.auto(self._log), daemon=True).start()
         threading.Thread(target=lambda: ytdlp.update_if_due(self._log), daemon=True).start()
         threading.Thread(target=lambda: jsruntime.refresh_if_due(self._log), daemon=True).start()
+        threading.Thread(target=lambda: models.refresh(self._cfg, self._log), daemon=True).start()
 
     # ── internals ───────────────────────────────────────────────────────────
 
@@ -252,7 +252,7 @@ class Api:
             "cfg": cfg, "has_key": bool(config.get_api_key()),
             "ffmpeg": util.have("ffmpeg") and util.have("ffprobe"),
             "presets": list(config.load_sources().keys()),
-            "models": list(config.MODEL_PRICES.keys()),
+            "models": models.options(),
             "counts": {s: sum(1 for c in clips if c["status"] == s)
                        for s in ("suggested", "approved", "rendered", "scheduled", "posted")},
             "interviews": interviews,

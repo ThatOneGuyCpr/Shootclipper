@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-from . import blocklist, config, db, jobs, llm, screen, util, ytdlp
+from . import blocklist, config, db, jobs, llm, models, screen, util, ytdlp
 
 WEB_SEARCH_TOOL = {"type": "web_search_20260318", "name": "web_search", "max_uses": 5,
                    "response_inclusion": "excluded"}
@@ -156,6 +156,7 @@ def news_is_fresh(cfg):
     return age.total_seconds() < float(cfg.get("news_refresh_days", 2)) * 86400
 
 
+@llm.friendly
 def scout(cfg, log):
     """Stage 1. Web-search the week in wrestling; returns and caches topics.
 
@@ -163,14 +164,15 @@ def scout(cfg, log):
     turns the notes into structured topics (structured outputs can't share a request
     with web search citations).
     """
-    model = cfg["model"]
+    model = models.main(cfg)
     client = _client()
     today = dt.date.today().isoformat()
     messages = [{"role": "user", "content": SCOUT_PROMPT.format(today=today)}]
     total, notes = 0.0, ""
     log("   scouting this week's wrestling news…")
     for _ in range(6):
-        resp = _search_turn(client, model=model, messages=messages)
+        resp, model = llm.with_fallback(
+            model, lambda m: _search_turn(client, model=m, messages=messages))
         searches = getattr(getattr(resp.usage, "server_tool_use", None), "web_search_requests", 0) or 0
         total += llm.spend("news", model, [resp], searches)
         notes += "".join(getattr(b, "text", "") for b in resp.content
@@ -193,7 +195,6 @@ def scout(cfg, log):
     return result
 
 
-@llm.friendly
 def _search_turn(client, *, model, messages):
     """One web-search turn, streamed so Stop works while Claude is searching."""
     with client.messages.stream(model=model, max_tokens=6000, tools=[WEB_SEARCH_TOOL],
@@ -289,7 +290,7 @@ def discover(cfg, news, log):
              f"{c['duration'] // 60} min | {c['views']:,} views | found for: {c['found_for']}"
              for c in cands[:70]]
     share, share_words = OLD_SCHOOL_SHARE.get(cfg.get("old_school_share", "half"), OLD_SCHOOL_SHARE["half"])
-    model = cfg["model"]
+    model = models.main(cfg)
     client = _client()
     result, responses = llm.structured(
         client, model=model, schema=PICKS_SCHEMA, max_tokens=2500,

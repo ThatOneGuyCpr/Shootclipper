@@ -16,7 +16,7 @@ for _name in ("stdout", "stderr"):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from clipper import applog, config, db, pipeline, util  # noqa: E402
+from clipper import applog, config, db, models, pipeline, util  # noqa: E402
 
 
 def main():
@@ -37,6 +37,7 @@ def main():
         return
     log("Autopilot run started")
     runs = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 1
+    models.refresh(cfg, log)
     outs = []
     try:
         for _ in range(runs):

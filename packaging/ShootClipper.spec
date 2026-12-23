@@ -12,7 +12,7 @@ datas = [
     (os.path.join(ROOT, "VERSION"), "."),
 ]
 binaries = []
-hiddenimports = ["autopilot", "clipper.selftest"]
+hiddenimports = ["autopilot", "clipper.selftest", "clipper.rehearsal"]
 
 # Packages that load DLLs, model assets or plugins at runtime, which PyInstaller's
 # import scan can't see on its own.

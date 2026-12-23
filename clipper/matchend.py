@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, jobs, llm, util
+from . import config, jobs, llm, models, util
 
 LOOK_BACK = 300.0        # search the last five minutes of a capture
 SHEET_TILES = 48         # frames per sheet, 6 across
@@ -159,7 +159,7 @@ def locate(path, cfg, client=None):
     if duration < 8:
         return {"found": False, "kind": "none", "cost": 0.0}
     client = client or llm.client()
-    model = cfg["model"]
+    model = models.main(cfg)
     coarse = coarse_times(duration)
     step = coarse[1] - coarse[0]
     sheets = [sheet(path, coarse[i:i + SHEET_TILES], 6) for i in range(0, len(coarse), SHEET_TILES)]

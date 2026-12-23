@@ -10,7 +10,7 @@ stay finished, so pressing Make clips again picks up where it stopped.
 import traceback
 from pathlib import Path
 
-from . import (analyze, blocklist, cleanup, config, db, gameplay, ingest, jobs, news, proof, render, screen,
+from . import (analyze, blocklist, cleanup, config, db, gameplay, ingest, jobs, models, news, proof, render, screen,
                signals, transcribe, twokbin, util)
 
 MAX_AUTO_RETRIES = 2  # Make clips retries a failed interview this many times, then skips it
@@ -162,7 +162,7 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
         energy = util.read_json(wd / "energy.json", {})
         contact = wd / "contact_sheet.jpg"
         result, cost = analyze.run_api(iv, data, energy, contact if contact.exists() else None,
-                                       cfg["model"], log, current_news_text(cfg),
+                                       models.main(cfg), log, current_news_text(cfg),
                                        notes=screen.load(wd), learn=cfg.get("learn_from_views", True),
                                        minute_rule=cfg.get("minute_rule", True))
         n = analyze.ingest_result(iv, data, result)
@@ -173,7 +173,7 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
             data = transcribe.transcribe(iv["source_path"], iv["title"], wd, cfg, log, progress)
             step("transcribe", "done")
             result, more = analyze.run_api(iv, data, energy, contact if contact.exists() else None,
-                                           cfg["model"], log, current_news_text(cfg),
+                                           models.main(cfg), log, current_news_text(cfg),
                                            learn=cfg.get("learn_from_views", True),
                                            minute_rule=cfg.get("minute_rule", True))
             cost += more

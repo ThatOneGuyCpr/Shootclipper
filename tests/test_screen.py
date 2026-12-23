@@ -1,7 +1,7 @@
 """Caption screening: parsing, section building, and the story finder."""
 import json
 
-from clipper import screen
+from clipper import models, screen
 
 
 def test_json3_captions():
@@ -122,7 +122,7 @@ def test_screen_url_falls_back_when_the_small_model_is_missing(cfg, claude, monk
         return {"summary": "", "stories": [story(10, 100, 4)]}, "end_turn"
     claude.on_request = on_request
     r = screen.screen_url(cfg, "https://youtu.be/abcdefghijk")
-    assert r["available"] and [b["model"] for b in claude.requests] == ["claude-haiku-5-5", cfg["model"]]
+    assert r["available"] and [b["model"] for b in claude.requests] == ["claude-haiku-5-5", models.main(cfg)]
 
 
 def test_no_captions_is_reported_not_raised(cfg, monkeypatch):

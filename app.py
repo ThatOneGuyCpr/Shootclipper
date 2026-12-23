@@ -6,6 +6,8 @@
     ShootClipper.exe --autopilot [N]   one headless Make clips pass (Task Scheduler uses this)
     ShootClipper.exe --remind          show a notification if a scheduled clip is due
     ShootClipper.exe --selftest OUT    check the packaged build and write a report to OUT
+    ShootClipper.exe --rehearse OUT INTERVIEW   make clips from a sample interview in a throwaway
+                               library, with a stand-in for Claude, and write a report to OUT
 """
 import multiprocessing
 import os
@@ -52,6 +54,17 @@ def main():
         i = args.index("--selftest")
         out = args[i + 1] if i + 1 < len(args) else "selftest.txt"
         sys.exit(selftest.run(out))
+    if "--rehearse" in args:
+        import tempfile
+        i = args.index("--rehearse")
+        home = tempfile.mkdtemp(prefix="sc_rehearsal_")
+        # Before anything from clipper is imported: settings, library and key all come from here.
+        for var in ("APPDATA", "USERPROFILE", "HOME"):
+            os.environ[var] = home
+        os.environ["ANTHROPIC_API_KEY"] = "rehearsal"
+        from clipper import rehearsal
+        code = rehearsal.run(args[i + 1], args[i + 2], home)
+        os._exit(code)          # background threads (update checks) must not hold the build up
     if "--remind" in args:
         from clipper import remind
         remind.check()

@@ -841,7 +841,7 @@ const SETTINGS = [
   ["Claude", [
     { custom: "key" },
     { key: "analysis_mode", label: "Analysis", type: "select", options: [["api", "API (automatic)"], ["paste", "Paste into my Project (free)"]], hint: "API costs a few dollars a month at most. Paste mode is free but you queue links yourself." },
-    { key: "model", label: "Model", type: "select", options: "models", hint: "Sonnet is the best value. Opus picks slightly better clips at about twice the cost." },
+    { key: "model", label: "Model", type: "select", options: "models", hint: "Sonnet is the best value. Opus picks slightly better clips at about twice the cost. “Newest” moves to a new version when Anthropic releases one at the same level; a bigger jump (6.0, say) waits for an app update." },
     { key: "news_refresh_days", label: "Check the news every", type: "number", unit: "days" },
     { custom: "paste_news" },
     { custom: "spend" },
@@ -953,7 +953,7 @@ async function loadSettings() {
     let ctl = "";
     if (f.type === "bool") ctl = `<input type="checkbox" class="switch" data-key="${f.key}" ${v ? "checked" : ""}>`;
     else if (f.type === "select") {
-      const opts = f.options === "models" ? st.models.map(m => [m, m]) : f.options;
+      const opts = f.options === "models" ? st.models : f.options;
       ctl = `<select data-key="${f.key}">${opts.map(([val, lab]) => `<option value="${esc(val)}" ${String(v) === val ? "selected" : ""}>${esc(lab)}</option>`).join("")}</select>`;
     } else if (f.type === "number") ctl = `<input type="number" step="${f.step || 1}" data-key="${f.key}" value="${esc(v)}" style="width:90px">${f.unit ? `<span class="hint">${f.unit}</span>` : ""}`;
     else if (f.type === "folder") ctl = `<input data-key="${f.key}" value="${esc(v)}" placeholder="Not set"><button class="btn" data-browse="${f.key}">Browse</button>`;
