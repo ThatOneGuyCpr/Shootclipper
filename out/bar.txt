@@ -1,0 +1,18 @@
+ok   open the app: port 51397 (1 s)
+ok   desktop window: home, review, bin, library, post, settings (17 s)
+FAIL title bar
+Traceback (most recent call last):
+  File "D:\a\Shootclipper\Shootclipper\clipper\rehearsal.py", line 301, in step
+    self.lines.append(f"ok   {name}: {fn()} ({time.time() - start:.0f} s)")
+                                      ^^^^
+  File "D:\a\Shootclipper\Shootclipper\clipper\rehearsal.py", line 338, in <lambda>
+    result.append(r.step("title bar", lambda: r.title_bar(window)))
+                                              ^^^^^^^^^^^^^^^^^^^
+  File "D:\a\Shootclipper\Shootclipper\clipper\rehearsal.py", line 275, in title_bar
+    until("Restore", lambda: not user.IsZoomed(hwnd) and rect() == before)
+  File "D:\a\Shootclipper\Shootclipper\clipper\rehearsal.py", line 227, in until
+    raise AssertionError(f"{what}: window at {rect()}, page top {page_top()}, {shot}")
+AssertionError: Restore: window at (100, 50, 1000, 701), page top 50, bar-failed.png
+
+ok   open the window: closed cleanly (35 s)
+The rehearsal failed
