@@ -56,7 +56,8 @@ def due(now=None):
     now = now or dt.datetime.now()
     out = []
     for c in db.list_clips(statuses=["scheduled"]):
-        if c.get("reminded") or not c.get("scheduled_at"):
+        # A clip that's already in TikTok's scheduler posts itself.
+        if c.get("reminded") or c.get("uploaded_at") or not c.get("scheduled_at"):
             continue
         try:
             at = dt.datetime.fromisoformat(c["scheduled_at"])

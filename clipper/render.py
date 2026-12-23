@@ -92,6 +92,11 @@ def caption_chunks(words, max_words=3, max_chars=18):
     return chunks
 
 
+def shows_hook(cfg, clip):
+    """Opening text follows the setting unless this clip says otherwise."""
+    return {1: True, -1: False}.get(int(clip.get("show_hook") or 0), bool(cfg.get("hook_text", False)))
+
+
 def caption_size(cfg):
     """ASS font size. With Poppins Black, capital letters come out about 0.41 x this tall, so
     116 gives the ~50px capitals measured in the channel's CapCut exports."""
@@ -113,6 +118,8 @@ def build_subs(cfg, clip, words, path, layout):
                SIDE_L, SIDE_R, layout["caption_margin"], italic=italic, spacing=1),
         _style("Hook", font, 54, "&H00FFFFFF", "&H00101010", "&H00101010", 3, 14, 0, 8,
                SIDE_L, SIDE_R, layout["hook_margin"], italic=italic),
+        _style("Part", font, 60, "&H00FFFFFF", "&H001A1AC8", "&H001A1AC8", 3, 14, 0, 8,
+               SIDE_L, SIDE_R, layout["hook_margin"], italic=italic),
         _style("Handle", "Arial", 40, "&H00D0D0D0", "&H00000000", "&H00000000", 1, 0, 0, 2,
                20, 20, layout["handle_base"] + max(10, layout["bar_px"] // 2 - 22)),
         _style("Plate", "Arial", 56, "&H00111111", "&H00FFFFFF", "&H00000000", 3, 18, 0, 1,
@@ -122,8 +129,14 @@ def build_subs(cfg, clip, words, path, layout):
     lines = [_ass_header(styles)]
 
     hook = _clean(clip.get("hook", "")).strip()
-    if hook and cfg.get("hook_text", False):
+    if hook and shows_hook(cfg, clip):
         lines.append(f"Dialogue: 2,{_ass_time(0)},{_ass_time(dur)},Hook,,0,0,0,,{hook}\n")
+    if clip.get("part"):
+        tag = f"PART {int(clip['part'])}"
+        y = max(120, layout["hook_margin"] - 105)
+        lines.append(f"Dialogue: 4,{_ass_time(0)},{_ass_time(min(4.5, dur))},Part,,0,0,{y},,{{\\fad(0,250)}}{tag}\n")
+        if clip["part"] == 1 and dur > 12 and not clip.get("preview"):
+            lines.append(f"Dialogue: 4,{_ass_time(dur - 3)},{_ass_time(dur)},Part,,0,0,{y},,{{\\fad(250,0)}}PART 2 NEXT\n")
     handle = cfg.get("handle", "").strip()
     if handle and layout["bar_px"]:
         lines.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(dur)},Handle,,0,0,0,,{_clean(handle)}\n")
@@ -225,6 +238,17 @@ def gameplay_plan(files, dur, speed, max_segments=16, ends=None):
     return segs
 
 
+def cut_plan(plan, seconds):
+    """The first `seconds` (of source footage) of a gameplay plan."""
+    out = []
+    for path, ss, t, loop in plan:
+        if seconds <= 0.01:
+            break
+        out.append((path, ss, min(t, seconds), loop))
+        seconds -= t
+    return out
+
+
 def _gameplay_inputs(plan, first_index, speed, w, h):
     """ffmpeg inputs and the filter text that turns the plan into one [game] stream. Always muted."""
     inputs, parts, labels = [], [], []
@@ -247,7 +271,11 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
     if not info["has_video"]:
         raise RuntimeError("Source has no video stream.")
     start, end = float(clip["start"]), float(clip["end"])
-    dur = round(end - start, 3)
+    dur = full_dur = round(end - start, 3)
+    if clip.get("preview"):                 # a quick look at the opening seconds
+        end = min(end, start + float(clip["preview"]))
+        dur = round(end - start, 3)
+    kind = "preview" if clip.get("preview") else "final"
     sw, sh = info["width"], info["height"]
     preset = config.load_sources().get(interview.get("source_preset") or "",
                                        {"bar": "none", "height": 0})
@@ -365,7 +393,8 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
         main_a = ("[{ain}:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
                   "aformat=sample_fmts=fltp:channel_layouts=stereo[ma]")
 
-        card_text = (clip.get("context_card") or "").strip() if cfg.get("context_cards", False) else ""
+        card_text = (clip.get("context_card") or "").strip() if cfg.get("context_cards", False) \
+            and kind == "final" else ""
         inputs, filters = [], []
         if card_text:
             cdur = card_duration(card_text)
@@ -392,7 +421,7 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
             if hit:
                 ends[game] = hit
             reach = hit["end"] if hit else util.probe(game)["duration"]
-            if reach < dur * speed:                 # other captures will fill in before it
+            if reach < full_dur * speed:                 # other captures will fill in before it
                 for f in files[1:]:
                     other = matchend.finish(f, cfg, log)
                     if other:
@@ -401,7 +430,13 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
             if until and until[1] >= dur * speed and Path(until[0]).exists():
                 plan = [(until[0], until[1] - dur * speed, dur * speed, False)]
             else:
-                plan = gameplay_plan(files, dur, speed, ends=ends)
+                after = float(clip.get("gameplay_after") or 0)
+                if after and reach >= (full_dur + after) * speed:   # Part 1 leaves the finish to Part 2
+                    plan = [(game, reach - (full_dur + after) * speed, full_dur * speed, False)]
+                else:
+                    plan = gameplay_plan(files, full_dur, speed, ends=ends)
+                if dur < full_dur:
+                    plan = cut_plan(plan, dur * speed)
             if isinstance(clip.get("_report"), dict):
                 clip["_report"]["game_start"] = (plan[0][0], plan[0][1])
             if len(plan) > 1:
@@ -427,7 +462,7 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
                      "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                      "-movflags", "+faststart", "out.mp4"])
         log("      encoding…")
-        encoder.run(cfg, cmd, log, cwd=tmp)
+        encoder.run(cfg, cmd, log, kind=kind, cwd=tmp)
         try:
             shutil.move(str(tmp / "out.mp4"), out_path)
         except PermissionError:

@@ -7,10 +7,11 @@ Interview status flow:
 Stop (jobs.Cancelled) unwinds without marking anything as failed: finished steps
 stay finished, so pressing Make clips again picks up where it stopped.
 """
+import time
 import traceback
 from pathlib import Path
 
-from . import (analyze, blocklist, cleanup, config, db, gameplay, ingest, jobs, models, news, proof, render, screen,
+from . import (analyze, blocklist, cleanup, config, db, gameplay, ingest, jobs, models, news, parts, proof, render, screen,
                signals, transcribe, twokbin, util)
 
 MAX_AUTO_RETRIES = 2  # Make clips retries a failed interview this many times, then skips it
@@ -165,7 +166,7 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
                                        models.main(cfg), log, current_news_text(cfg),
                                        notes=screen.load(wd), learn=cfg.get("learn_from_views", True),
                                        minute_rule=cfg.get("minute_rule", True))
-        n = analyze.ingest_result(iv, data, result)
+        n = analyze.ingest_result(iv, data, result, cfg)
         if n == 0 and data.get("partial"):
             # The first pass pointed at the wrong places. Fall back to the full transcript once.
             log("   no usable clips in the story sections; transcribing the whole interview instead")
@@ -177,7 +178,7 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
                                            learn=cfg.get("learn_from_views", True),
                                            minute_rule=cfg.get("minute_rule", True))
             cost += more
-            n = analyze.ingest_result(iv, data, result)
+            n = analyze.ingest_result(iv, data, result, cfg)
         db.update_interview(iid, status="analyzed", cost=(iv.get("cost") or 0) + cost, error="",
                             attempts=0)
         log(f"✓ {n} clip ideas from “{iv['title']}”")
@@ -208,7 +209,7 @@ def accept_pasted(cfg, iid, text):
     iv = db.get_interview(iid)
     data = transcribe.load(iv["workdir"])
     result = analyze.parse_reply(text)
-    n = analyze.ingest_result(iv, data, result)
+    n = analyze.ingest_result(iv, data, result, cfg)
     db.update_interview(iid, status="analyzed", error="")
     return n
 
@@ -291,6 +292,7 @@ def render_clip(cfg, clip_id, log):
         text = transcribe.text_between(data, clip["start"], clip["end"]) if data else ""
         clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"],
                                                    clip, iv, text)
+    clip["gameplay_after"] = parts.seconds_after(clip)
     log(f"🎬 Rendering “{clip['title']}” ({util.ts(clip['end'] - clip['start'])})")
     data = proof.ensure(cfg, iv, clip, data, log)
     report = {}
@@ -309,6 +311,40 @@ def render_clip(cfg, clip_id, log):
     db.update_clip(clip_id, status=keep, output_path=str(out))
     log(f"   saved {out.name}")
     return out
+
+
+PREVIEW_SECONDS = 10
+
+
+def preview_path(cfg, clip_id):
+    return Path(cfg["workspace"]) / ".previews" / f"{int(clip_id)}.mp4"
+
+
+def preview_clip(cfg, clip_id, log):
+    """The first ten seconds at low quality: enough to judge captions, framing and the 2K match
+    without waiting for the whole clip. Changes nothing about the clip itself."""
+    clip = db.get_clip(clip_id)
+    iv = ensure_source(db.get_interview(clip["interview_id"]), log)
+    data = transcribe.load(iv["workdir"])
+    if clip["framing"] == "split" and not (clip.get("gameplay") and Path(clip["gameplay"]).exists()):
+        clip["gameplay"] = match_gameplay(cfg, clip, iv, data)
+    if clip["framing"] == "split" and clip.get("gameplay"):
+        clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"], clip, iv, "")
+    clip["gameplay_after"] = parts.seconds_after(clip)
+    log(f"Quick preview of “{clip['title']}”")
+    data = proof.ensure(cfg, iv, clip, data, log)
+    clip["preview"] = PREVIEW_SECONDS
+    dst = preview_path(cfg, clip_id)
+    made = render.render_clip(cfg, iv, clip, data, dst.parent / "work", log)
+    made.with_suffix(".txt").unlink(missing_ok=True)
+    try:
+        made.replace(dst)
+    except PermissionError:
+        raise RuntimeError("The last preview is still open in the player. Switch to Source and try again.")
+    for old in dst.parent.glob("*.mp4"):                    # previews are throwaway
+        if time.time() - old.stat().st_mtime > 3 * 86400:
+            old.unlink(missing_ok=True)
+    return dst
 
 
 def _replace_old_output(clip_id, old, new):
@@ -354,6 +390,9 @@ def auto_pick_and_render(cfg, iid, log):
     # Story strength first; timeliness and crossover break ties.
     clips.sort(key=lambda c: (c["rating"], c["why"].startswith("[Timely"), c["crossover"]),
                reverse=True)
+    seconds = {c["part_group"]: c for c in clips if c.get("part") == 2}
+    clips = [c for c in clips if c.get("part") != 2 or not any(
+        o["id"] == c["part_group"] for o in clips)]       # Part 2 goes wherever its Part 1 goes
     held = []
     for c in clips:
         if c.get("repeat_of"):
@@ -362,6 +401,7 @@ def auto_pick_and_render(cfg, iid, log):
             held.append(f"“{c['title']}” runs {util.ts(render.final_length(cfg, c))}, under a minute")
     ok = [c for c in clips if not c.get("repeat_of") and not render.too_short(cfg, c)]
     chosen = [c for c in ok if c["rating"] >= floor][:want] or ok[:1]
+    chosen = [p for c in chosen for p in ([c, seconds[c["id"]]] if c.get("part") == 1 and c["id"] in seconds else [c])]
     for h in held[:4]:
         log(f"   not rendering {h}. It's still in Review.")
     if not chosen:

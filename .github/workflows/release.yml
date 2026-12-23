@@ -142,7 +142,9 @@ jobs:
         timeout-minutes: 25
         run: |
           $setup = Get-ChildItem dist\ShootClipper-Setup-*.exe | Select-Object -First 1
-          Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          # Not -Wait: that also waits for the app the installer opens, which stays open.
+          $i = Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+          if (-not $i.WaitForExit(300000)) { throw "The installer didn't finish in 5 minutes" }
           $exe = "$env:LOCALAPPDATA\Programs\Shoot Clipper\ShootClipper.exe"
           if (-not (Test-Path $exe)) { throw "The installer didn't install the app" }
           Start-Sleep -Seconds 15
@@ -152,7 +154,9 @@ jobs:
           $running | Stop-Process -Force
           $report = "$env:RUNNER_TEMP\rehearsal.txt"
           $sample = (Resolve-Path packaging\rehearsal\interview.mp4).Path
-          $p = Start-Process -FilePath $exe -ArgumentList "--rehearse", "`"$report`"", "`"$sample`"" -Wait -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList "--rehearse", "`"$report`"", "`"$sample`"" -PassThru
+          $null = $p.Handle          # or ExitCode comes back empty
+          if (-not $p.WaitForExit(1080000)) { $p | Stop-Process -Force; Write-Host "::error title=Rehearsal timed out::18 minutes" }
           if (Test-Path $report) { Get-Content $report } else { Write-Host "No report written" }
           if ($p.ExitCode -ne 0) {
             if (Test-Path $report) {

@@ -6,11 +6,12 @@ The bin groups clips by matchup, so you see "Hulk Hogan vs Jesse Ventura" once w
 every clip that needs it. Recording that match and attaching it (or just saving it in
 your 2K folder under a matching name) lets the clips render.
 """
+import os
 import re
 import shutil
 from pathlib import Path
 
-from . import db, gameplay
+from . import db, gameplay, parts
 
 STATUS = "needs_2k"
 
@@ -67,7 +68,7 @@ def groups(cfg):
             for c in g["clips"]:
                 if c.get("gameplay") != capture:
                     db.update_clip(c["id"], gameplay=capture)
-        longest = max(c["end"] - c["start"] for c in g["clips"])
+        longest = max(c["end"] - c["start"] + parts.seconds_after(c) for c in g["clips"])
         result.append({
             "matchup": g["matchup"], "names": g["names"], "file_name": file_name(g["matchup"]),
             "capture": capture, "capture_name": Path(capture).name if capture else "",
@@ -125,8 +126,11 @@ def attach(cfg, clip_ids, path, log=None):
                 dst = Path(folder) / f"{base} {n}{src.suffix.lower()}"
                 n += 1
             if log:
-                log(f"   copying {src.name} into your 2K folder as {dst.name}…")
-            shutil.copy2(src, dst)
+                log(f"   adding {src.name} to your 2K folder as {dst.name}…")
+            try:
+                os.link(src, dst)        # same drive: instant, and takes no extra space
+            except OSError:
+                shutil.copy2(src, dst)
             use = dst
     for cid in clip_ids:
         db.update_clip(int(cid), gameplay=str(use), framing="split")

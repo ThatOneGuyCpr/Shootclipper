@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from . import db, llm, signals, transcribe, util
+from . import config, db, llm, models, parts, signals, transcribe, util
 
 EDITORIAL_TEMPLATE = """You pick TikTok clips from pro wrestling interviews (shoot interviews, podcasts, sit-downs like
 Chris Van Vliet or Inside the Ropes) for a wrestling TikTok channel.
@@ -37,6 +37,9 @@ Rules:
   150 seconds if the story holds{SHORT_RULE}. Quality over quantity:
   return only clips you'd rate 3+ (roughly 3-8 per hour of footage, fewer if the material is thin),
   and never more than 12 in total: if there are more, keep the 12 best stories.
+- split_at: if a 4 or 5 star story truly needs more than 150 seconds, you may return the whole thing (up to
+  240 seconds) and set split_at to the second where it should break into Part 1 and Part 2: a pause about
+  halfway, right before something the viewer will want to know. Otherwise 0. Most stories don't need it.
 - hook: on-screen text at the top of the video for the whole clip. Max 8 words, plain and specific, no emoji, no clickbait words like "SHOCKING". Example: "Cornette on the man who ran OVW into the ground".
 - context_card: a 2-3 second text card shown before the clip that gives a non-fan the setup. Max 20 words. Example: "2005. Jim Cornette runs WWE's training ground. John Laurinaitis just took over talent relations."
 - caption: the TikTok description. Under 150 characters, conversational, can end with a question to drive comments. Never name the production company or distributor (RF Video, Title Match, Kayfabe Commentaries, Inside the Ropes, YouShoot) in hooks, cards or captions.
@@ -104,13 +107,14 @@ CLIP_SCHEMA = {
                     "flags": {"type": "array", "items": {"type": "string"}},
                     "series": {"type": "string"},
                     "repeat_of": {"type": "integer", "description": "number of the already-made clip this retells, or 0"},
+                    "split_at": {"type": "number", "description": "seconds, where a story over 150 seconds breaks into two parts, or 0"},
                     "timely": {"type": "string", "description": "current topic this connects to, or ''"},
                     "gameplay_wrestlers": {"type": "array", "items": {"type": "string"},
                                            "description": "the two people who should fight in the 2K match shown with this clip"},
                 },
                 "required": ["title", "speaker", "start", "end", "rating", "crossover", "hook",
                              "context_card", "caption", "hashtags", "framing", "why",
-                             "flags", "series", "repeat_of", "timely", "gameplay_wrestlers"],
+                             "flags", "series", "repeat_of", "split_at", "timely", "gameplay_wrestlers"],
             },
         },
     },
@@ -263,7 +267,7 @@ def parse_reply(text):
     return obj
 
 
-def ingest_result(interview, data, result):
+def ingest_result(interview, data, result, cfg=None):
     """Snap times to word boundaries, store clips, save analysis.json."""
     wd = Path(interview["workdir"])
     util.write_json(wd / "analysis.json", result, indent=2)
@@ -298,10 +302,54 @@ def ingest_result(interview, data, result):
             c["repeat_of"] = 0                       # a number that isn't a made clip
         clips.append(c)
     db.clear_suggestions(interview["id"])
-    db.add_clips(interview["id"], clips)
+    cfg = cfg or config.load()
+    for cid, c in zip(db.add_clips(interview["id"], clips), clips):
+        try:
+            near = float(c.get("split_at") or 0)
+        except (TypeError, ValueError):
+            near = 0
+        if c["start"] < near < c["end"] and c["end"] - c["start"] > 2 * parts.shortest(cfg):
+            try:
+                parts.split(cfg, db.get_clip(cid), data, near)
+            except ValueError:
+                pass                 # no good place to break: it stays one long clip
     info = result.get("interview", {})
     db.update_interview(interview["id"], source_label=info.get("source_label", ""),
                         speakers=", ".join(info.get("speakers", [])),
                         summary=info.get("summary", ""),
                         copyright_risk=info.get("copyright_risk", ""))
     return len(clips)
+
+
+HOOK_SCHEMA = {"type": "object", "properties": {"hooks": {"type": "array", "items": {"type": "string"}}},
+               "required": ["hooks"]}
+HOOK_PROMPT = """Write three different opening lines for a wrestling TikTok. The line sits at the top of the
+video as on-screen text and has to make someone who doesn't follow wrestling stop scrolling.
+
+Each one: at most 8 words, plain and specific, true to what's said, and it must not give the ending
+away. No emoji, no hashtags, no words like "SHOCKING" or "INSANE", no production company names.
+Make the three really different: one names the people, one is the strangest detail, one is the
+question the story answers.
+
+Speaker: {speaker}
+Clip: {title}
+What it's about: {why}
+
+What's said:
+{text}"""
+
+
+def hooks(cfg, interview, clip, data):
+    """Three opening lines for a clip."""
+    model = models.main(cfg)
+    result, responses = llm.structured(
+        llm.client(), model=model, schema=HOOK_SCHEMA, max_tokens=2000,
+        messages=[{"role": "user", "content": HOOK_PROMPT.format(
+            speaker=clip.get("speaker") or "unknown", title=clip["title"], why=clip.get("why") or "",
+            text=transcribe.text_between(data, clip["start"], clip["end"]))}])
+    llm.spend("opening text", model, responses)
+    out = [" ".join(str(h).split()).strip(' "“”') for h in result.get("hooks") or []]
+    out = [h for h in out if h][:3]
+    if not out:
+        raise RuntimeError("Claude didn't come back with any openings. Try again.")
+    return out

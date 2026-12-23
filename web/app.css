@@ -442,3 +442,54 @@ kbd + kbd { margin-left: 0; }
 .clip .clip-meta .clip-len.short, #tcLen.short { color: var(--warn); font-weight: 600; }
 .card-warn { color: var(--warn); font-size: 11.5px; margin-top: 4px; line-height: 1.35; }
 .cookie-file { color: var(--muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Recording in OBS */
+.bin-rec { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent-wash); }
+.bin-rec b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.bin-rec .btn { margin-left: auto; }
+.rec-need { color: var(--muted); }
+.rec-need.ok { color: var(--ok); }
+.rec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.sb-rec { color: var(--accent-ink); font-weight: 600; background: none; border: 0; padding: 0 6px; cursor: pointer; font: inherit; white-space: nowrap; }
+
+/* Posting desk */
+.desk { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 10px; height: 100%; }
+.desk-list { display: flex; flex-direction: column; min-height: 0; }
+.desk-h { margin: 0; padding: 12px 12px 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.desk-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 12px; background: none; border: 0; border-left: 2px solid transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.desk-row:hover { background: var(--raised); }
+.desk-row.on { background: var(--accent-wash); border-left-color: var(--accent); }
+.desk-thumb { flex: none; width: 27px; height: 48px; border-radius: 3px; background: var(--raised) center / cover; }
+.desk-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.desk-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk-row .chip { flex: none; }
+.panel.desk-main { display: flex; flex-direction: row; align-items: flex-start; gap: 18px; padding: 16px; min-height: 0; overflow: auto; }
+.desk-main video { flex: none; width: clamp(190px, 24vw, 310px); aspect-ratio: 9 / 16; background: #000; border-radius: 4px; position: sticky; top: 0; }
+.desk-steps { flex: 1; min-width: 0; max-width: 560px; }
+.desk-name { margin: 0 0 8px; font-size: 19px; line-height: 1.25; }
+.desk-ok { margin: 0 0 12px; color: var(--ok); }
+.desk-ok.muted { color: var(--muted); min-height: 1.4em; }
+.desk-find { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.desk-find li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--raised); line-height: 1.4; }
+.desk-find li span { flex: 1; }
+.desk-find li.bad { border-left-color: var(--accent); }
+.desk-find li.note { border-left-color: var(--line); color: var(--muted); }
+.desk-note { margin: 0 0 12px; color: var(--warn); }
+.desk-do { list-style: decimal; margin: 0; padding: 0 0 0 20px; }
+.desk-do li { padding: 9px 0; border-top: 1px solid var(--line); }
+.desk-do .lbl { display: inline-block; font-weight: 500; min-width: 180px; }
+.desk-do .ctl { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.desk-do .hint { display: block; margin-top: 5px; }
+.desk-do textarea, .desk-do li > input { display: block; width: 100%; margin-top: 7px; resize: vertical; }
+.desk-when { font-size: 15px; margin-right: 8px; }
+.desk-do input[type=datetime-local] { width: 210px; margin-top: 0; }
+.desk-foot { position: sticky; bottom: -16px; background: var(--panel); display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 14px; border-top: 1px solid var(--line); }
+
+/* Opening text */
+.check { display: flex !important; flex-direction: row; align-items: center; gap: 6px; flex: 1; }
+.check input { width: auto; margin: 0; }
+.hook-opts { display: flex; flex-direction: column; gap: 5px; }
+.hook-opt { text-align: left; padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); color: inherit; font: inherit; cursor: pointer; }
+.hook-opt:hover { border-color: var(--faint); }
+.hook-opt.on { border-color: var(--accent); background: var(--accent-wash); }

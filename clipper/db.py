@@ -60,13 +60,13 @@ def init():
         if "attempts" not in cols:
             c.execute("ALTER TABLE interviews ADD COLUMN attempts INTEGER DEFAULT 0")
         ccols = {r[1] for r in c.execute("PRAGMA table_info(clips)")}
-        for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover"):
+        for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover", "uploaded_at"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} TEXT DEFAULT ''")
         for col in ("teaser_start", "teaser_end"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} REAL DEFAULT 0")
-        for col in ("reminded", "proofed", "repeat_of", "gameplay_pinned"):
+        for col in ("reminded", "proofed", "repeat_of", "gameplay_pinned", "part", "part_group", "show_hook"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} INTEGER DEFAULT 0")
 
@@ -121,8 +121,10 @@ def delete_interview(iid):
 # ── clips ───────────────────────────────────────────────────────────────────
 
 def add_clips(iid, clips):
+    """Store clips and return their ids."""
+    ids = []
     for c in clips:
-        _exec(
+        ids.append(_exec(
             "INSERT INTO clips (interview_id,title,start,end,hook,context_card,caption,"
             "hashtags,rating,crossover,why,flags,series,framing,gameplay_hint,speaker,created,"
             "teaser_start,teaser_end,repeat_of) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -135,7 +137,8 @@ def add_clips(iid, clips):
              c.get("framing", "face"), ", ".join(c.get("gameplay_wrestlers", []) or []),
              c.get("speaker", ""), time.time(),
              float(c.get("teaser_start") or 0), float(c.get("teaser_end") or 0),
-             int(c.get("repeat_of") or 0)))
+             int(c.get("repeat_of") or 0))))
+    return ids
 
 
 def clear_suggestions(iid):

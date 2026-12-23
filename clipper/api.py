@@ -7,6 +7,7 @@ import datetime as dt
 import functools
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -14,8 +15,8 @@ import traceback
 from pathlib import Path
 from urllib.parse import quote
 
-from . import (applog, backup, cleanup, config, db, encoder, gameplay, ingest, jobs, jsruntime, models, news,
-               pipeline, remind, render, signals, transcribe, twokbin, updater, util, ytdlp)
+from . import (analyze, applog, backup, cleanup, config, db, encoder, finalcheck, gameplay, ingest, jobs, jsruntime, models, news,
+               obs, parts, pipeline, posting, remind, render, signals, transcribe, twokbin, updater, util, ytdlp)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -27,7 +28,7 @@ STATUS_LABEL = {
 STEP_LABELS = {"news": "News", "screen": "Find stories", "download": "Download", "transcribe": "Transcribe",
                "analyze": "Analyze", "render": "Render", "preview": "Preview file"}
 CLIP_FIELDS = {"start", "end", "hook", "context_card", "caption", "hashtags", "framing",
-               "gameplay", "speaker", "notes"}
+               "gameplay", "speaker", "notes", "show_hook"}
 VIDEO_TYPES = ("Video files (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v)", "All files (*.*)")
 
 
@@ -70,6 +71,7 @@ class Api:
         self._log_lines = []
         self._rev = 1
         self._last_poll = dt.datetime.now()
+        self._recorder = obs.Recorder()
         self._log("Shoot Clipper started")
         if not util.have("ffmpeg") or not util.have("ffprobe"):
             self._log("⚠ ffmpeg wasn't found. Install it (winget install Gyan.FFmpeg) and restart.")
@@ -201,15 +203,15 @@ class Api:
                 return ""
         return self._media(t)
 
-    def _next_slot(self):
-        """(label, ISO time) of the next free posting slot."""
+    def _next_slot(self, after=None):
+        """(label, ISO time) of the next free posting slot (later than `after`, if given)."""
         taken = db.taken_slots()
         days = self._cfg.get("post_days", [0, 2, 4])
         hh, mm = map(int, str(self._cfg.get("post_time", "19:30")).split(":"))
         now = dt.datetime.now()
         for i in range(0, 120):
             slot = (now + dt.timedelta(days=i)).replace(hour=hh, minute=mm, second=0, microsecond=0)
-            if slot.weekday() in days and slot > now:
+            if slot.weekday() in days and slot > max(now, after or now):
                 label = slot.strftime("%a %b %d %I:%M %p")
                 if label not in taken:
                     return label, slot.isoformat(timespec="minutes")
@@ -226,7 +228,7 @@ class Api:
                     "progress": self._progress, "error": self._job_error, "rev": self._rev,
                     "log": lines, "next": int(since) + len(lines),
                     "update": self._update["latest"] if self._update else "",
-                    "bin": self._bin_count()}
+                    "bin": self._bin_count(), "recording": self._recorder.status()}
 
     def _bin_count(self):
         try:
@@ -237,6 +239,7 @@ class Api:
     @exposed
     def get_state(self):
         cfg = self._cfg
+        posting.settle()
         rows = db.list_interviews()
         clips = db.list_clips()
         by_iv = {}
@@ -512,8 +515,18 @@ class Api:
             "extra": round(render.final_length(self._cfg, c) - (c["end"] - c["start"]), 2),
             "minute_rule": bool(self._cfg.get("minute_rule", True)),
             "repeat": self._repeat_of(c),
+            "hook_shown": render.shows_hook(self._cfg, c),
+            "part": c.get("part") or 0, "partner": (parts.partner(c) or {}).get("id"),
+            "preview_url": self._preview(c),
             "game_off": self._game_off(c),
         }
+
+    def _preview(self, c):
+        """The quick preview, while it's newer than the finished video."""
+        p, out = pipeline.preview_path(self._cfg, c["id"]), Path(c.get("output_path") or "")
+        if not p.exists() or (c.get("output_path") and out.exists() and out.stat().st_mtime > p.stat().st_mtime):
+            return ""
+        return self._media(p)
 
     def _game_off(self, c):
         """The matchup a finished clip's 2K should have shown, when its capture doesn't have it
@@ -556,6 +569,10 @@ class Api:
         if "start" in clean and "end" in clean and clean["end"] - clean["start"] < 1:
             raise ValueError("A clip needs to be at least a second long.")
         db.update_clip(int(cid), **clean)
+        if {"caption", "hashtags"} & set(clean):     # keep the .txt beside the video in step
+            c = db.get_clip(int(cid))
+            if c.get("output_path") and Path(c["output_path"]).exists():
+                Path(c["output_path"]).with_suffix(".txt").write_text(render.post_text(c), encoding="utf-8")
         return True
 
     @exposed
@@ -609,6 +626,32 @@ class Api:
         return self._start("Rendering clip", ["render"], job)
 
     @exposed
+    def preview_clip(self, cid):
+        cid = int(cid)
+
+        def job():
+            self._step("preview", "active")
+            pipeline.preview_clip(self._cfg, cid, self._log)
+        return self._start("Making a quick preview", ["preview"], job)
+
+    @exposed
+    def split_clip(self, cid):
+        """One long clip into Part 1 and Part 2. Returns both ids."""
+        c = db.get_clip(int(cid))
+        iv = db.get_interview(c["interview_id"])
+        ids = parts.split(self._cfg, c, transcribe.load(iv["workdir"]))
+        self._log(f"Split “{c['title']}” into two parts")
+        self._bump()
+        return list(ids)
+
+    @exposed
+    def hook_options(self, cid):
+        """Three opening lines to choose from, written from what's said in the clip."""
+        c = db.get_clip(int(cid))
+        iv = db.get_interview(c["interview_id"])
+        return analyze.hooks(self._cfg, iv, c, transcribe.load(iv["workdir"]) or {"segments": []})
+
+    @exposed
     def render_approved(self):
         def job():
             self._step("render", "active")
@@ -636,6 +679,7 @@ class Api:
     def library(self, which="to_post"):
         statuses = {"to_post": ["rendered"], "scheduled": ["scheduled"], "posted": ["posted"],
                     "all": ["rendered", "scheduled", "posted"]}.get(which, ["rendered"])
+        posting.settle()
         clips = db.list_clips(statuses=statuses)
         if which == "scheduled":
             clips.sort(key=lambda c: c["scheduled_for"])
@@ -647,7 +691,7 @@ class Api:
             "caption": c["caption"], "thumb": self._thumb(c), "video": self._media(c["output_path"]),
             "missing": not (c["output_path"] and Path(c["output_path"]).exists()),
             "source_gone": not self._source_exists(c["interview_id"]),
-            "game_off": self._game_off(c),
+            "game_off": self._game_off(c), "uploaded": bool(c.get("uploaded_at")),
         } for c in clips]
         every = db.list_clips(statuses=["rendered", "scheduled", "posted"])
         banked = sum(1 for c in every if c["status"] != "posted")
@@ -705,13 +749,69 @@ class Api:
         return Path(path).name
 
     @exposed
+    def obs_record(self, ids):
+        """Start an OBS recording for this matchup. When it stops, it's attached to these clips."""
+        ids = [int(i) for i in ids]
+        group = next((g for g in twokbin.groups(self._cfg) if {c["id"] for c in g["clips"]} & set(ids)), None)
+        if not group:
+            raise ValueError("Those clips aren't in the 2K bin any more.")
+        self._recorder.start([c["id"] for c in group["clips"]], group["matchup"], group["need_seconds"],
+                             self._recorded, self._record_failed)
+        self._log(f"● Recording {group['matchup']} in OBS")
+        self._bump()
+        return group["matchup"]
+
+    @exposed
+    def obs_stop(self):
+        self._recorder.stop()
+        return True
+
+    def _recorded(self, ids, matchup, path, seconds):
+        """Runs when OBS has finished the file, however the recording was stopped."""
+        try:
+            still = [i for i in ids if (db.get_clip(i) or {}).get("status") == twokbin.STATUS]
+            if not still:
+                self._log(f"Recorded {matchup}, but its clips left the 2K bin meanwhile. The file is {path}")
+                return
+            used = twokbin.attach(self._cfg, still, path, self._log)
+            self._log(f"✓ Recorded {matchup} ({util.ts(seconds)}) and attached {Path(used).name}")
+            need = max(c["end"] - c["start"] for c in map(db.get_clip, still)) \
+                * float(self._cfg.get("gameplay_speed", 2.0) or 2.0)
+            if seconds < need:
+                self._log(f"   ⚠ The longest clip needs {util.ts(need)}, so this one will run out. Record another "
+                          "of the same matchup and the app joins them.")
+        except Exception as e:
+            self._log(f"✗ Recorded {matchup}, but couldn't attach it: {e}. The file is {path}")
+        finally:
+            self._bump()
+
+    def _record_failed(self, matchup, error):
+        self._log(f"✗ Recording {matchup} stopped: {error}")
+        self._bump()
+
+    @exposed
+    def save_obs_password(self, text):
+        obs.save_password(text or "")
+        return "OBS password saved" if (text or "").strip() else "OBS password cleared"
+
+    @exposed
+    def bin_render_ready(self):
+        """Render every clip in the bin that has a capture."""
+        ids = twokbin.ready(self._cfg)
+        if not ids:
+            raise RuntimeError("No clip in the bin has a capture yet.")
+        return self._start_bin_render(ids, True)
+
+    @exposed
     def bin_render(self, ids, with_2k=True):
         ids = [int(i) for i in ids]
         if with_2k:
             missing = [i for i in ids if not twokbin.capture_for(self._cfg, db.get_clip(i))]
             if missing:
                 raise RuntimeError("Attach a 2K capture first, or use Render without 2K.")
+        return self._start_bin_render(ids, with_2k)
 
+    def _start_bin_render(self, ids, with_2k):
         def job():
             self._step("render", "active")
             done = []
@@ -743,10 +843,11 @@ class Api:
 
     @exposed
     def schedule(self, cid):
-        slot, at = self._next_slot()
+        slot, at = self._next_slot(posting.after(db.get_clip(int(cid))))     # Part 2 waits for Part 1
         if not slot:
             raise RuntimeError("No free posting slot. Pick posting days in Settings > Posting and files.")
-        db.update_clip(int(cid), status="scheduled", scheduled_for=slot, scheduled_at=at, reminded=0)
+        db.update_clip(int(cid), status="scheduled", scheduled_for=slot, scheduled_at=at, reminded=0,
+                       uploaded_at="")
         self._log(f"Slotted for {slot}. Set the same time in TikTok Studio when you upload.")
         return slot
 
@@ -758,7 +859,80 @@ class Api:
 
     @exposed
     def unpost(self, cid):
-        db.update_clip(int(cid), status="rendered", posted_at="", scheduled_for="", scheduled_at="")
+        db.update_clip(int(cid), status="rendered", posted_at="", scheduled_for="", scheduled_at="",
+                       uploaded_at="")
+        return True
+
+    # ── posting desk ────────────────────────────────────────────────────────
+
+    def _desk_item(self, c):
+        at = c.get("scheduled_at") or ""
+        far = bool(at) and dt.datetime.fromisoformat(at) - dt.datetime.now() > dt.timedelta(days=10)
+        late = bool(at) and dt.datetime.fromisoformat(at) <= dt.datetime.now()
+        return {"id": c["id"], "title": c["title"], "interview": c["interview_title"], "status": c["status"],
+                "slot": c["scheduled_for"], "at": at, "far": far, "late": late,
+                "uploaded": bool(c.get("uploaded_at")), "caption": c.get("caption") or "",
+                "hashtags": c.get("hashtags") or "", "text": render.post_text(c),
+                "path": str(Path(c["output_path"])) if c.get("output_path") else "",
+                "video": self._media(c.get("output_path") or ""), "thumb": self._thumb(c),
+                "length": c["end"] - c["start"]}
+
+    @exposed
+    def desk(self):
+        posting.settle()
+        waiting = [c for c in db.list_clips(statuses=["rendered"]) if c.get("output_path")]
+        waiting.sort(key=lambda c: (-c["rating"], c["id"]))
+        return {"scheduled": [self._desk_item(c) for c in posting.queue()],
+                "waiting": [self._desk_item(c) for c in waiting],
+                "open_slots": len(posting.open_slots(self._cfg)), "limit": posting.CAPTION_LIMIT}
+
+    @exposed
+    def desk_fill(self):
+        n = posting.fill(self._cfg)
+        if n:
+            self._log(f"Gave {n} clip{'s' if n != 1 else ''} a posting time this week")
+        self._bump()
+        return n
+
+    @exposed
+    def desk_move(self, cid, when):
+        return posting.move(cid, when)
+
+    @exposed
+    def desk_uploaded(self, cid, on=True):
+        """It's in TikTok's scheduler (or, with on=False, it isn't after all)."""
+        c = db.get_clip(int(cid))
+        if c["status"] != "scheduled":
+            raise ValueError("Give the clip a posting time first, or use Posted it now.")
+        db.update_clip(int(cid), uploaded_at=dt.datetime.now().isoformat(timespec="minutes") if on else "")
+        return True
+
+    @exposed
+    def desk_unschedule(self, cid):
+        db.update_clip(int(cid), status="rendered", scheduled_for="", scheduled_at="", uploaded_at="")
+        return True
+
+    @exposed
+    def final_check(self, cid, force=False):
+        return finalcheck.check(self._cfg, db.get_clip(int(cid)), bool(force))
+
+    @exposed
+    def fix_caption(self, cid, wrong, right):
+        """Apply a spelling fix to the post caption."""
+        c = db.get_clip(int(cid))
+        new = {k: re.sub(re.escape(wrong), lambda m: right, c.get(k) or "", flags=re.I) for k in ("caption", "hashtags")}
+        return self.update_clip(cid, new).get("data", False)
+
+    @exposed
+    def show_file(self, cid):
+        """Open the folder with this clip's video selected, ready to drag into the browser."""
+        path = Path(db.get_clip(int(cid))["output_path"])
+        if not path.exists():
+            raise RuntimeError("The video file was moved or deleted. Render it again.")
+        if util.IS_WINDOWS:
+            subprocess.Popen(f'explorer /select,"{path}"')
+        else:
+            util.open_path(path.parent)
         return True
 
     @exposed

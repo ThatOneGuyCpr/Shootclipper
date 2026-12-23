@@ -15,6 +15,7 @@
     <button class="rail-btn" data-view="review" title="Review"><span class="ico" data-ico="cut"></span><span>Review</span></button>
     <button class="rail-btn" data-view="bin" title="Clips waiting for 2K footage"><span class="ico" data-ico="pad"></span><span>2K bin</span></button>
     <button class="rail-btn" data-view="library" title="Library"><span class="ico" data-ico="grid"></span><span>Library</span></button>
+    <button class="rail-btn" data-view="post" title="Upload this week's clips to TikTok"><span class="ico" data-ico="send"></span><span>Post</span></button>
     <button class="rail-btn" data-view="settings" title="Settings"><span class="ico" data-ico="sliders"></span><span>Settings</span></button>
     <div class="rail-gap"></div>
     <button class="rail-btn" id="themeBtn" title="Switch light and dark"><span class="ico" data-ico="moon"></span><span>Theme</span></button>
@@ -140,14 +141,18 @@
               <label>Name plate<input id="iSpeaker" placeholder="Speaker's name"></label>
               <label>Caption<textarea id="iCaption" rows="3"></textarea></label>
               <label>Hashtags<textarea id="iTags" rows="2"></textarea></label>
-              <details class="more"><summary>Hook and context card</summary>
-                <label>Hook text<input id="iHook"></label>
+              <label>Opening text<input id="iHook" placeholder="On-screen line at the top of the video"></label>
+              <div class="row-actions"><label class="check"><input type="checkbox" id="iHookOn"> Show it on this clip</label><button class="btn sm" id="hookBtn" title="Claude writes three openings from what's said in the clip">Suggest three</button></div>
+              <div class="hook-opts" id="hookOpts" hidden></div>
+              <details class="more"><summary>Context card</summary>
                 <label>Context card<textarea id="iCard" rows="2"></textarea></label>
-                <p class="hint">These only appear in the video if they're switched on in Settings.</p>
+                <p class="hint">Only appears in the video if context cards are switched on in Settings.</p>
               </details>
             </div>
             <footer class="insp-foot" id="inspFoot" hidden>
               <button class="btn primary" id="renderBtn">Render clip</button>
+              <button class="btn" id="previewBtn" title="Renders just the first 10 seconds at low quality, to check captions and framing">Quick preview</button>
+              <button class="btn" id="splitBtn" title="Post this story as Part 1 and Part 2, split at a pause near the middle">Split in two</button>
               <button class="btn" id="toBinBtn" title="Wait for a 2K capture before rendering">Send to 2K bin</button>
               <button class="btn" id="approveBtn">Approve</button>
               <button class="btn danger" id="rejectBtn">Reject</button>
@@ -161,9 +166,21 @@
       <section class="view" id="view-bin" hidden>
         <div class="lib-top">
           <p class="bin-intro" id="binIntro">Clips that need a 2K match before they render, grouped by matchup.</p>
+          <button class="btn primary" id="binReadyBtn" hidden></button>
           <button class="btn" id="openGameBtn">Open 2K folder</button>
         </div>
         <div class="lib-scroll"><div class="bin-list" id="binList"></div></div>
+      </section>
+
+      <!-- POSTING DESK -->
+      <section class="view" id="view-post" hidden>
+        <div class="desk">
+          <div class="panel desk-list">
+            <header class="ph"><h2>This week</h2><div class="ph-actions"><button class="btn sm" id="deskFill" hidden></button></div></header>
+            <div class="scroll" id="deskList"></div>
+          </div>
+          <div class="panel desk-main" id="deskMain"></div>
+        </div>
       </section>
 
       <!-- LIBRARY -->
@@ -188,6 +205,7 @@
       <span id="sbLabel">Idle</span>
       <span class="sb-steps" id="sbSteps"></span>
       <span class="sb-last" id="sbLast"></span>
+      <button class="sb-rec" id="sbRec" title="Stop the OBS recording" hidden></button>
       <button class="sb-btn sb-stop" id="stopBtn" hidden>Stop</button>
       <button class="sb-btn sb-update" id="updBtn" hidden></button>
       <button class="sb-btn" id="logBtn" aria-expanded="false">Log</button>

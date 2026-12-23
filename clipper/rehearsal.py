@@ -25,7 +25,7 @@ def _clip(title, start, end, rating, wrestlers):
     return {"title": title, "speaker": "Johnny Thunder", "start": start, "end": end, "rating": rating,
             "crossover": False, "hook": "Whose boots are these?", "context_card": "",
             "caption": f"{title} #wrestling", "hashtags": ["wrestling"], "framing": "face", "why": "Good story",
-            "flags": [], "series": "", "repeat_of": 0, "timely": "", "gameplay_wrestlers": wrestlers}
+            "flags": [], "series": "", "repeat_of": 0, "split_at": 0, "timely": "", "gameplay_wrestlers": wrestlers}
 
 
 def answers():
@@ -37,6 +37,8 @@ def answers():
                             _clip("The chicken", 66.0, 133.0, 4, ["Johnny Thunder", "Duke Carver"]),
                             _clip("Too short", 20.0, 40.0, 5, ["Johnny Thunder", "Rex Malone"])]},
         "fixes": {"fixes": []},
+        "problems": {"problems": []},
+        "hooks": {"hooks": ["Who hid the boots?", "He was scared of chickens", "Rain boots in the main event"]},
         "found": {"found": False, "kind": "none", "first": -1, "last": -1, "what_follows": ""},
     }
 
@@ -48,6 +50,7 @@ class Rehearsal:
         self.game = self.folder / "2K"
         self.game.mkdir(parents=True, exist_ok=True)
         self.lines = []
+        self.report = None
         self.api = self.port = self.iid = None
 
     # ── helpers ─────────────────────────────────────────────────────────────
@@ -145,10 +148,26 @@ class Rehearsal:
         assert NEED in clip["gameplay"]
         return self.check_video(clip)
 
+    def preview(self):
+        clip = next(c for c in db.list_clips() if c["title"] == "Too short")
+        assert len(self.call("hook_options", clip["id"])) == 3
+        self.call("preview_clip", clip["id"])
+        self.wait("Quick preview")
+        assert self.call("clip_detail", clip["id"])["preview_url"], self.log()
+        assert db.get_clip(clip["id"])["status"] == "suggested"
+        return "10 seconds"
+
     def post(self):
-        first, second = [c["id"] for c in sorted(self.clips("rendered"), key=lambda c: c["id"])]
-        slot = self.call("schedule", first)
-        assert slot != self.call("schedule", second), "two clips got the same slot"
+        self.call("save_settings", {"post_days": [0, 1, 2, 3, 4, 5, 6]})
+        assert self.call("desk_fill") == 2
+        queue = self.call("desk")["scheduled"]
+        assert len({c["slot"] for c in queue}) == 2, "two clips got the same slot"
+        for c in queue:
+            bad = [f["text"] for f in self.call("final_check", c["id"]) if f["level"] != "warn"]
+            assert not bad, bad
+        first, slot = queue[0]["id"], queue[0]["slot"]
+        self.call("desk_uploaded", first)
+        assert [c["uploaded"] for c in self.call("desk")["scheduled"]] == [False, True]
         assert len(self.call("library", "scheduled")["items"]) == 2
         self.call("mark_posted", first)
         self.call("set_views", first, 1234)
@@ -186,13 +205,16 @@ class Rehearsal:
         except Exception:
             self.lines.append(f"FAIL {name}\n{traceback.format_exc()}")
             return False
+        finally:
+            if self.report:          # after every step, so a hang shows where it stopped
+                Path(self.report).write_text("\n".join(self.lines) + "\n", encoding="utf-8")
 
     def flow(self):
         """Every step but the window. Stops at the first failure, since each builds on the last."""
         return all(self.step(n, f) for n, f in (
             ("open the app", self.open_app), ("add a link", self.add_link), ("make clips", self.make_clips),
             ("transcript", self.transcript), ("finished video", self.first_video), ("2K bin", self.two_k_bin),
-            ("schedule and post", self.post)))
+            ("quick preview", self.preview), ("post", self.post)))
 
 
 class _Quiet(http.server.SimpleHTTPRequestHandler):
@@ -207,6 +229,7 @@ def run(out_path, sample, folder):
     fake.answers = answers()
     os.environ["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{fakeclaude.serve(fake).server_address[1]}"
     r = Rehearsal(sample, folder)
+    r.report = out_path
     ok = r.flow()
     if ok:
         result = []
