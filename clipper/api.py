@@ -62,6 +62,7 @@ class Api:
         self._cfg = config.load()
         db.init()
         self._window = None
+        self._hwnd, self._frame = 0, ""       # set by winframe when the page draws the title bar
         self._token = ""
         self._lock = threading.RLock()
         self._busy = False
@@ -231,6 +232,16 @@ class Api:
                     "log": lines, "next": int(since) + len(lines),
                     "update": self._update["latest"] if self._update else "",
                     "bin": self._bin_count(), **self._waiting(), "recording": self._recorder.status()}
+
+    @exposed
+    def window_action(self, what):
+        """The page's own title bar: minimize, maximize, close, or grab the bar or top edge."""
+        if self._hwnd:
+            winframe.action(self._hwnd, what)
+
+    @exposed
+    def window_state(self):
+        return {"maximized": bool(self._hwnd) and winframe.maximized(self._hwnd)}
 
     def _waiting(self):
         """Numbers for the Review and Library badges: only clips you'd see on those screens."""

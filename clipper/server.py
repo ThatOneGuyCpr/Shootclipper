@@ -98,6 +98,7 @@ def make_handler(api, token):
             if rel == "index.html":
                 html = p.read_text(encoding="utf-8")
                 html = html.replace("%%TOKEN%%", token).replace("%%THEME%%", api._cfg.get("theme", "system"))
+                html = html.replace("%%FRAME%%", api._frame)
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             return self._file(p)
 

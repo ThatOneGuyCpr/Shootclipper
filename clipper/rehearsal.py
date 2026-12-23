@@ -195,6 +195,104 @@ class Rehearsal:
         assert not errs, f"script errors: {errs}"
         return ", ".join(seen)
 
+    def title_bar(self, window):
+        """Work the app's own title bar with a real mouse, the way you would."""
+        import ctypes
+
+        from . import winframe
+        user, hwnd = ctypes.WinDLL("user32"), ctypes.c_void_p(self.api._hwnd)
+        assert self.api._frame == "native", f"the bar isn't in use ({self.api._frame!r})\n{self.log()}"
+
+        def js(code):
+            return window.evaluate_js(code)
+
+        def rect():
+            r = winframe.RECT()
+            user.GetWindowRect(hwnd, ctypes.byref(r))
+            return r.left, r.top, r.right, r.bottom
+
+        def page_top():
+            p = winframe.POINT(0, 0)
+            user.ClientToScreen(hwnd, ctypes.byref(p))
+            return p.y
+
+        def until(what, check, limit=8):
+            end = time.time() + limit
+            while time.time() < end:
+                if check():
+                    time.sleep(0.5)             # let the animation finish
+                    return
+                time.sleep(0.1)
+            shot = self.shot("failed")
+            raise AssertionError(f"{what}: window at {rect()}, page top {page_top()}, {shot}")
+
+        def mouse(x, y, *buttons):
+            user.SetCursorPos(int(x), int(y))
+            time.sleep(0.15)
+            for b in buttons:
+                user.mouse_event(b, 0, 0, 0, 0)
+                time.sleep(0.05)
+
+        def drag(x, y, dx, dy):
+            mouse(x, y, 2)
+            for i in range(1, 11):
+                mouse(x + dx * i / 10, y + dy * i / 10)
+            user.mouse_event(4, 0, 0, 0, 0)
+
+        def click_button(name):
+            r = js(f"(() => {{ const r = document.querySelector('[data-win={name}]').getBoundingClientRect();"
+                   " return [r.x + r.width / 2, r.y + r.height / 2].map(v => v * devicePixelRatio); })()")
+            left = winframe.POINT(0, 0)
+            user.ClientToScreen(hwnd, ctypes.byref(left))
+            mouse(left.x + r[0], left.y + r[1], 2, 4)
+
+        user.SetWindowPos(hwnd, None, 60, 40, 900, 600, 0x14)
+        user.SetForegroundWindow(hwnd)
+        time.sleep(1)
+        start = rect()
+        assert page_top() == start[1], f"a strip is left above the page: {page_top()} vs {start[1]}"
+        self.shot("normal")
+        for name, x, want in (("left", start[0] + 2, 10), ("right", start[2] - 3, 11)):
+            hit = user.SendMessageW(hwnd, 0x84, 0, (start[1] + 300) << 16 | x)
+            assert hit == want, f"the {name} edge doesn't resize (hit {hit})"
+        x, y = start[0] + 300, start[1] + 17
+
+        drag(x, y, 40, 30)
+        until("Dragging the bar", lambda: rect()[:2] == (start[0] + 40, start[1] + 30))
+        moved = rect()
+        assert moved[2] - moved[0] == start[2] - start[0] and moved[3] - moved[1] == start[3] - start[1], moved
+
+        drag(moved[0] + 300, moved[1] + 1, 0, -20)
+        until("Dragging the top edge", lambda: rect()[1] < moved[1] - 10 and rect()[3] == moved[3])
+        before = rect()
+
+        mouse(before[0] + 300, before[1] + 17, 2, 4, 2, 4)
+        until("Double-click to maximize", lambda: user.IsZoomed(hwnd))
+        assert page_top() == 0, f"maximized page starts at {page_top()}"
+        until("The restore icon", lambda: js("document.documentElement.classList.contains('maximized')"))
+        self.shot("maximized")
+        click_button("maximize")
+        until("Restore", lambda: not user.IsZoomed(hwnd) and rect() == before)
+        click_button("minimize")
+        until("Minimize", lambda: user.IsIconic(hwnd))
+        user.ShowWindow(hwnd, 9)
+        until("Back from the taskbar", lambda: not user.IsIconic(hwnd) and rect() == before)
+        assert page_top() == before[1]
+        click_button("maximize")
+        until("Maximize", lambda: user.IsZoomed(hwnd))
+        click_button("maximize")
+        until("Restore again", lambda: rect() == before)
+        click_button("close")
+        assert window.events.closed.wait(10), "Close didn't close the window"
+        return "drag, resize, maximize, minimize, restore, close"
+
+    def shot(self, name):
+        """A picture of the screen beside the report, for looking at a failure."""
+        path = Path(self.report).with_name(f"{Path(self.report).stem}-{name}.png")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "gdigrab", "-i", "desktop", "-frames:v", "1", str(path)],
+                       creationflags=util.NO_WINDOW)
+        return path.name
+
     # ── running ─────────────────────────────────────────────────────────────
 
     def step(self, name, fn):
@@ -237,17 +335,22 @@ def run(out_path, sample, folder):
         def drive(window):
             try:
                 result.append(r.step("desktop window", lambda: r.window(window)))
+                result.append(r.step("title bar", lambda: r.title_bar(window)))
             finally:
-                window.destroy()
+                if not window.events.closed.is_set():
+                    window.destroy()
 
         def open_window():
             import webview
+
+            from . import winframe
             w = webview.create_window("Shoot Clipper rehearsal", f"http://127.0.0.1:{r.port}/", js_api=r.api,
                                       width=1380, height=900)
             r.api._window = w
+            winframe.attach(w, r.api)
             webview.start(drive, w)
             return "closed cleanly"
-        ok = r.step("open the window", open_window) and result == [True]
+        ok = r.step("open the window", open_window) and result == [True, True]
     r.lines.append("PASSED" if ok else "The rehearsal failed")
     Path(out_path).write_text("\n".join(r.lines) + "\n", encoding="utf-8")
     return 0 if ok else 1

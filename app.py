@@ -87,9 +87,11 @@ def main():
         return run_in_browser(api, url)
     try:
         import webview
+        from clipper import winframe
         window = webview.create_window("Shoot Clipper", url, js_api=api, width=1380, height=900,
                                        min_size=(1100, 700), background_color="#1b1b1c")
         api._window = window
+        winframe.attach(window, api)
         webview.start()
     except Exception as e:
         applog.write(f"Desktop window failed ({e}); falling back to the browser")

@@ -93,7 +93,34 @@ button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 
-#app { display: grid; grid-template-columns: 64px minmax(0, 1fr); height: 100vh; }
+/* ── title bar (only in the desktop window; see clipper/winframe.py) ────── */
+:root { --bar-h: 34px; }
+:root[data-frame=""] { --bar-h: 0px; }
+:root[data-frame=""] .titlebar { display: none; }
+:root:not([data-frame=""]) .mark { display: none; }
+.titlebar {
+  position: relative; height: var(--bar-h); display: flex; align-items: center;
+  background: var(--panel); border-bottom: 1px solid var(--line); cursor: default;
+}
+:root[data-frame="native"] .titlebar { -webkit-app-region: drag; app-region: drag; }
+.tb-mark { width: 63px; display: grid; place-items: center; }
+.tb-mark svg { width: 17px; height: 17px; fill: var(--accent); }
+.tb-name { flex: 1; font-size: 12px; font-weight: 600; }
+.tb-buttons { display: flex; align-self: stretch; -webkit-app-region: no-drag; app-region: no-drag; }
+.tb-buttons button { width: 46px; border: 0; background: none; display: grid; place-items: center; color: var(--text); }
+.tb-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; overflow: visible; }
+.tb-buttons button:hover { background: var(--line-soft); }
+.tb-buttons button:active { background: var(--line); }
+.tb-buttons button[data-win="close"]:hover { background: var(--accent); color: var(--on-accent); }
+.tb-buttons button[data-win="close"]:active { background: var(--accent-hover); }
+.tb-restore, .maximized .tb-max { display: none; }
+.maximized .tb-restore { display: inline; }
+.tb-edge { position: absolute; inset: 0 0 auto; height: 4px; cursor: ns-resize; -webkit-app-region: no-drag; app-region: no-drag; }
+.maximized .tb-edge { display: none; }
+.inactive .tb-name, .inactive .tb-buttons button:not(:hover) { color: var(--faint); }
+.inactive .tb-mark svg { fill: var(--faint); }
+
+#app { display: grid; grid-template-columns: 64px minmax(0, 1fr); height: calc(100vh - var(--bar-h)); }
 
 /* ── rail ───────────────────────────────────────────────────────────────── */
 .rail {
@@ -125,7 +152,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ico svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ── main frame ─────────────────────────────────────────────────────────── */
-.main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
 .views { flex: 1; min-height: 0; }
 .view { height: 100%; padding: 10px; }
 
@@ -408,7 +435,7 @@ kbd + kbd { margin-left: 0; }
 .drawer pre { margin: 0; padding: 10px 14px; font: 12px/1.55 "Cascadia Mono", Consolas, ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; }
 
 /* ── modal, toasts ──────────────────────────────────────────────────────── */
-.modal { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; z-index: 20; }
+.modal { position: fixed; inset: var(--bar-h) 0 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; z-index: 20; }
 .modal-card { width: min(680px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; box-shadow: var(--shadow); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .modal-card h3 { font-size: 14px; font-weight: 600; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }

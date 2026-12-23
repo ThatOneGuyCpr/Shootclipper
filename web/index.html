@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="%%THEME%%">
+<html lang="en" data-theme="%%THEME%%" data-frame="%%FRAME%%">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +8,16 @@
 <script>window.__TOKEN__ = "%%TOKEN%%";</script>
 </head>
 <body>
+<header class="titlebar" id="titlebar">
+  <div class="tb-mark"><svg viewBox="0 0 24 24"><path d="M4 5h16v3H4zM4 10.5h10v3H4zM4 16h16v3H4z"/></svg></div>
+  <span class="tb-name">Shoot Clipper</span>
+  <div class="tb-buttons">
+    <button tabindex="-1" data-win="minimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+    <button tabindex="-1" data-win="maximize" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 10 10"><path class="tb-max" d="M.5.5h9v9h-9z"/><path class="tb-restore" d="M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2"/></svg></button>
+    <button tabindex="-1" data-win="close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+  </div>
+  <div class="tb-edge" id="tbEdge"></div>
+</header>
 <div id="app">
   <nav class="rail" aria-label="Sections">
     <div class="mark" title="Shoot Clipper"><svg viewBox="0 0 24 24"><path d="M4 5h16v3H4zM4 10.5h10v3H4zM4 16h16v3H4z"/></svg></div>
