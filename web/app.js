@@ -922,7 +922,7 @@ async function loadDesk() {
   if (!allDesk().some(c => c.id === D.id)) D.id = (todo[0] || d.waiting[0] || d.scheduled[0] || {}).id || null;
   renderDeskList();
   renderDeskMain();
-  todo.forEach(c => deskCheck(c.id));
+  (async () => { for (const c of todo) { if (S.view !== "post") return; await deskCheck(c.id); } })();   // one at a time
 }
 function deskCheckChip(id) {
   const c = D.checks[id];

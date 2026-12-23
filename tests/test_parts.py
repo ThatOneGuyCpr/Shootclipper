@@ -128,3 +128,18 @@ def test_preview_and_part_labels(cfg, media, claude, tmp_path, monkeypatch):
 
 def test_part_one_leaves_the_finish_to_part_two():
     assert render.cut_plan([("a", 0, 15, False), ("b", 5, 30, False)], 20) == [("a", 0, 15, False), ("b", 5, 5, False)]
+
+
+def test_a_part_on_its_own_loses_the_label(cfg, tmp_path, monkeypatch):
+    data = talk(200, stops=(100,))
+    iid, c = one(cfg, tmp_path, data)
+    first, second = parts.split(cfg, c, data)
+    seen = []
+    monkeypatch.setattr(pipeline, "ensure_source", lambda iv, log: iv)
+    monkeypatch.setattr(pipeline.transcribe, "cover", lambda *a: a[4])
+    monkeypatch.setattr(pipeline.proof, "ensure", lambda cfg, iv, clip, data, log: data)
+    monkeypatch.setattr(render, "render_clip", lambda cfg, iv, clip, *a: seen.append(clip["part"]) or tmp_path / "x.mp4")
+    pipeline.render_clip(cfg, first, lambda m: None)
+    db.update_clip(second, status="rejected")
+    pipeline.render_clip(cfg, first, lambda m: None)
+    assert seen == [1, 0]

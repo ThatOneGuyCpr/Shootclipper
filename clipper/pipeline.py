@@ -293,6 +293,8 @@ def render_clip(cfg, clip_id, log):
         clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"],
                                                    clip, iv, text)
     clip["gameplay_after"] = parts.seconds_after(clip)
+    if clip.get("part") and not parts.partner(clip):
+        clip["part"] = 0                 # the other part was rejected: no "Part 1" label on its own
     log(f"🎬 Rendering “{clip['title']}” ({util.ts(clip['end'] - clip['start'])})")
     data = proof.ensure(cfg, iv, clip, data, log)
     report = {}
@@ -331,6 +333,8 @@ def preview_clip(cfg, clip_id, log):
     if clip["framing"] == "split" and clip.get("gameplay"):
         clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"], clip, iv, "")
     clip["gameplay_after"] = parts.seconds_after(clip)
+    if clip.get("part") and not parts.partner(clip):
+        clip["part"] = 0                 # the other part was rejected: no "Part 1" label on its own
     log(f"Quick preview of “{clip['title']}”")
     data = proof.ensure(cfg, iv, clip, data, log)
     clip["preview"] = PREVIEW_SECONDS
