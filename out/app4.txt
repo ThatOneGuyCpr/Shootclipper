@@ -1,0 +1,4 @@
+app4: 126 runs, 0 stuck, shown after median 1.6 s, worst 14.4 s
+first OK 'native' shown 3.1 page 10.1
+last OK 'native' shown 1.6 page 2.2
+
