@@ -1,0 +1,18 @@
+ok   open the app: port 65481 (1 s)
+ok   desktop window: home, review, bin, library, post, settings (16 s)
+FAIL title bar
+Traceback (most recent call last):
+  File "D:\a\Shootclipper\Shootclipper\clipper\rehearsal.py", line 301, in step
+    self.lines.append(f"ok   {name}: {fn()} ({time.time() - start:.0f} s)")
+                                      ^^^^
+  File "D:\a\Shootclipper\Shootclipper\clipper\rehearsal.py", line 338, in <lambda>
+    result.append(r.step("title bar", lambda: r.title_bar(window)))
+                                              ^^^^^^^^^^^^^^^^^^^
+  File "D:\a\Shootclipper\Shootclipper\clipper\rehearsal.py", line 266, in title_bar
+    until("Dragging the top edge", lambda: rect()[1] < moved[1] - 10 and rect()[3] == moved[3])
+  File "D:\a\Shootclipper\Shootclipper\clipper\rehearsal.py", line 227, in until
+    raise AssertionError(f"{what}: window at {rect()}, page top {page_top()}, {shot}")
+AssertionError: Dragging the top edge: window at (100, 70, 1000, 670), page top 70, bar-failed.png
+
+ok   open the window: closed cleanly (31 s)
+The rehearsal failed
