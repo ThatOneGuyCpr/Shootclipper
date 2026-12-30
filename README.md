@@ -83,7 +83,7 @@ Click a matchup's name to change who the match is between. **Render without 2K**
 Settings > **Storage** shows how much space interview videos and finished clips take, with two rules:
 
 - **Delete interview videos** (default: a week after clips are made). Transcripts stay, and if you re-render one of its clips later, the video downloads again by itself.
-- **Delete finished clips** (default: a month after rendering). Scheduled clips are never deleted; posted clips keep their view counts in History.
+- **Delete finished clips** (default: a month after posting). Clips you haven't posted are never deleted; posted clips keep their view counts in History.
 
 Rules run when the app opens and after each Make clips; **Clean up now** runs them immediately. **Delete** on an interview in Home removes it with its download and transcript (finished clips stay in Library). Videos you added from your own folders are never deleted.
 

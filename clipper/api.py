@@ -41,9 +41,8 @@ def _source_deleted(iv):
 
 
 def _yt_thumb(url):
-    import re
-    m = re.search(r"[?&]v=([\w-]{6,})", url or "")
-    return f"https://i.ytimg.com/vi/{m.group(1)}/mqdefault.jpg" if m else ""
+    key = ingest.video_key(url)
+    return f"https://i.ytimg.com/vi/{key[3:]}/mqdefault.jpg" if key.startswith("yt:") else ""
 
 
 def exposed(fn):
@@ -350,6 +349,9 @@ class Api:
         url = (url or "").strip()
         if not url.lower().startswith("http"):
             raise ValueError("Paste a full link, starting with https://")
+        have = ingest.already_added(url)
+        if have:
+            raise ValueError(f"That video is already in Your interviews: “{have['title']}”. Delete it there first to start over.")
         iid = ingest.add_url(self._cfg, url, preset or "None / unknown")
         self._log(f"Queued {url}")
         self._bump()

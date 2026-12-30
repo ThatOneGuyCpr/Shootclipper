@@ -1,7 +1,7 @@
-- New Week screen: every posting slot for the next seven days, what fills it, and what's left to do, with a button for each step.
-- Recording sessions: press Record all matches in the 2K bin and go straight through them. Start and stop with your OBS hotkey if you like; each match is saved to the right clips and the next one comes up. Redo last fixes a bad take.
-- Import TikTok stats: in Library, pick a file downloaded from TikTok Studio to fill in views and average watch time. You see the matches before anything is saved.
-- Downloads: when YouTube refuses a video, every other route is now tried, including your sign-in. A half-finished download can no longer end up as a video with no sound.
-- Part 2 can't be scheduled ahead of Part 1 any more.
-- Library's Scheduled tab is in date order.
-- A caption you're typing in Post is no longer lost when a render finishes.
+- Finished clips you haven't posted are never cleaned up any more. Before, a clip that sat in Library for a month was deleted and dropped from the to-post list. The month now counts from the day a clip is posted.
+- A posting day can't be filled twice. Changing your posting time, or moving one clip to a different time, used to make that day look free again.
+- Captions no longer bleep names. Hancock, Yoshitatsu and Dick Murdoch were being starred out as swears, along with words like cocky.
+- New final check: if you change a clip's length, opening text, speaker or 2K match after rendering it, Post tells you the video is still the old version.
+- Pasting a link to a video you already have says so, however the link is written (youtu.be, Shorts, with a timestamp). Found interviews leaves those out too.
+- Clips posted in the last three days no longer count as flops when the app learns what works, since their views are still coming in.
+- An edit in Review that fails to save is tried again with your next change, not forgotten.

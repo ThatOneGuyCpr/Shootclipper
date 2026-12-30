@@ -27,6 +27,19 @@ def add_local_file(cfg, path, preset):
     return iid
 
 
+def video_key(url):
+    """The same key for every way of writing one YouTube link (youtu.be, shorts, &t=, ?si=)."""
+    m = re.search(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|live/|embed/|v/))([\w-]{11})", url or "")
+    return "yt:" + m.group(1) if m else (url or "").strip().split("#")[0].rstrip("/")
+
+
+def already_added(url):
+    """The interview this link is already in the list as, or None. Deleted ones don't count."""
+    key = video_key(url)
+    return next((i for i in db.list_interviews() if i.get("url") and i["status"] != "archived"
+                 and video_key(i["url"]) == key), None)
+
+
 def add_url(cfg, url, preset):
     iid = db.add_interview(url, url=url, preset=preset)
     wd = make_workdir(cfg["workspace"], iid, "download")

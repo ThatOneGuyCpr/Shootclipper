@@ -35,15 +35,16 @@ def settle(now=None):
 
 
 def open_slots(cfg, now=None, days=7):
-    """Free posting times in the next `days` days."""
+    """Free posting times in the next `days` days. A day with a clip already going out is full, even
+    if that clip's time was moved or the usual posting time has changed since."""
     now = now or dt.datetime.now()
     want = cfg.get("post_days", [0, 2, 4])
     hh, mm = map(int, str(cfg.get("post_time", "19:30")).split(":"))
-    taken = db.taken_slots()
+    taken = db.taken_days()
     out = []
     for i in range(days + 1):
         at = (now + dt.timedelta(days=i)).replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if at.weekday() in want and now < at <= now + dt.timedelta(days=days) and label(at) not in taken:
+        if at.weekday() in want and now < at <= now + dt.timedelta(days=days) and at.date().isoformat() not in taken:
             out.append(at)
     return out
 

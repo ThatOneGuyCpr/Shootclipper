@@ -3,13 +3,14 @@
 Two settings, both in days (0 = never):
   cleanup_downloads_days  delete an interview's downloaded video this long after its clips
                           were made. Transcripts stay, so its clips still show in Review.
-  cleanup_clips_days      delete a finished clip's video this long after it was rendered.
-                          Scheduled clips are always kept. Posted clips keep their row
-                          (and view counts) in History.
+  cleanup_clips_days      delete a finished clip's video this long after it was posted. Its row
+                          (and view counts) stay in History. Clips you haven't posted are
+                          always kept.
 
 Only files inside the workspace are ever deleted. A video you added from your own
 folders (Add files) is never touched.
 """
+import datetime as dt
 import shutil
 import time
 from pathlib import Path
@@ -62,6 +63,13 @@ def _finished_at(iv):
     return wd.stat().st_mtime if wd.exists() else time.time()
 
 
+def _posted_at(c):
+    try:
+        return dt.datetime.fromisoformat(c.get("posted_at") or "").timestamp()
+    except ValueError:
+        return 0.0
+
+
 def usage(cfg):
     ws = cfg["workspace"]
     ivs = db.list_interviews()
@@ -105,19 +113,16 @@ def run(cfg, log, downloads_days=None, clips_days=None, now=None):
                 n += 1
 
     if cd > 0:
-        for c in db.list_clips(statuses=["rendered", "posted"]):
+        # Only clips that have gone out. One you haven't posted yet is work, not clutter, however old.
+        for c in db.list_clips(statuses=["posted"]):
             files = _clip_files(c, ws)
-            if not files or now - files[0].stat().st_mtime < cd * DAY:
+            if not files or now - max(files[0].stat().st_mtime, _posted_at(c)) < cd * DAY:
                 continue
             for f in files:
                 freed += f.stat().st_size
                 f.unlink(missing_ok=True)
                 n += 1
-            if c["status"] == "rendered":
-                # Never posted: take it off the to-post list too.
-                db.update_clip(c["id"], status="rejected", output_path="")
-            else:
-                db.update_clip(c["id"], output_path="")
+            db.update_clip(c["id"], output_path="")
 
     if n:
         log(f"🧹 Cleaned up {n} old file(s), freed {freed / 1e9:.1f} GB")

@@ -24,7 +24,9 @@ SPLIT_GAME_H = 912     # split layout: your 2K match on top, interview underneat
 HOOK_MARGIN_V = 250
 SIDE_L, SIDE_R = 90, 170
 
-SWEARS = ("fuck", "shit", "bitch", "cunt", "pussy", "dick", "cock", "whore", "slut")
+# Whole words and their endings, so Hancock, Yoshitatsu, cocky and peacock are left alone.
+SWEARS = re.compile(r"(?:mother|bull|horse|dip|bat|chicken|god)?(?:fuck|shit)(?:s|ed|er|ers|ing|in|y|ty|tier|show|head|heads|face)?|"
+                    r"(?:bitch|cunt|slut|whore)(?:es|s|ed|ing|in|y)?|puss(?:y|ies)|(?:dick|cock)(?:s|head|heads|sucker|suckers|sucking)?")
 
 
 # ── subtitles ───────────────────────────────────────────────────────────────
@@ -36,9 +38,11 @@ def _clean(text):
     return text.replace("{", "(").replace("}", ")").replace("\\", "")
 
 
-def _mask(word):
-    low = word.lower()
-    if any(s in low for s in SWEARS):
+def _mask(word, after=""):
+    """Star out a swear. `after` is the next word: Dick Murdoch and Dick Slater are people."""
+    low = re.sub(r"[^a-z]", "", re.sub(r"['’]s?$", "", word.lower()))
+    name = low == "dick" and word[:1].isupper() and after[:1].isupper() and word[-1:].isalpha()
+    if SWEARS.fullmatch(low) and not name:
         letters = [i for i, ch in enumerate(word) if ch.isalpha()]
         if len(letters) > 2:
             chars = list(word)
@@ -152,10 +156,11 @@ def build_subs(cfg, clip, words, path, layout):
 
     rel = [{"w": w["w"], "s": w["s"] - clip["start"], "e": w["e"] - clip["start"]} for w in words]
     mask = cfg.get("mask_swears", True)
+    following = {id(a): b["w"] for a, b in zip(rel, rel[1:])}
     chunks = caption_chunks(rel, max_words=1 if single else 3, max_chars=16)
     for ci, chunk in enumerate(chunks):
         next_start = chunks[ci + 1][0]["s"] if ci + 1 < len(chunks) else dur
-        shown = [_clean((_mask(w["w"]) if mask else w["w"]).upper()) for w in chunk]
+        shown = [_clean((_mask(w["w"], following.get(id(w), "")) if mask else w["w"]).upper()) for w in chunk]
         for wi, w in enumerate(chunk):
             s = w["s"] if wi else max(0.0, w["s"] - 0.05)
             e = chunk[wi + 1]["s"] if wi + 1 < len(chunk) else min(next_start, w["e"] + 0.35)

@@ -420,6 +420,7 @@ async function selectClip(cid) {
   const seq = R.seq = (R.seq || 0) + 1;
   const d = await attempt(() => call("clip_detail", cid));
   if (!d || seq !== R.seq) return;   // a newer click won
+  R.dirty = false;
   R.cid = cid; R.d = d; R.start = d.clip.start; R.end = d.clip.end;
   $("#toBinBtn").hidden = d.clip.status === "needs_2k";
   const c = d.clip;
@@ -656,6 +657,7 @@ async function flushSave() {
     hook: $("#iHook").value.trim(), context_card: $("#iCard").value.trim(),
   };
   const ok = await attempt(() => call("update_clip", R.cid, fields));
+  if (!ok) R.dirty = true;                      // keep the edit: the next change or click tries again
   $("#saveNote").textContent = ok ? "Saved" : "Not saved";
   const item = R.list.flatMap(i => i.clips).find(c => c.id === R.cid);
   if (item) { item.start = R.start; item.end = R.end; item.framing = R.framing; }
@@ -1290,7 +1292,7 @@ const SETTINGS = [
   ["Storage", [
     { custom: "storage" },
     { key: "cleanup_downloads_days", label: "Delete interview videos", type: "select", options: [["0", "Never"], ["3", "3 days after clips are made"], ["7", "A week after clips are made"], ["14", "2 weeks after clips are made"], ["30", "A month after clips are made"]], hint: "Checked when the app opens and after each Make clips. Transcripts stay, and a video downloads again by itself if you re-render one of its clips." },
-    { key: "cleanup_clips_days", label: "Delete finished clips", type: "select", options: [["0", "Never"], ["14", "2 weeks after rendering"], ["30", "A month after rendering"], ["60", "2 months after rendering"], ["90", "3 months after rendering"]], hint: "Scheduled clips are never deleted. Posted clips keep their view counts in History." },
+    { key: "cleanup_clips_days", label: "Delete finished clips", type: "select", options: [["0", "Never"], ["14", "2 weeks after posting"], ["30", "A month after posting"], ["60", "2 months after posting"], ["90", "3 months after posting"]], hint: "Clips you haven't posted are never deleted. Posted clips keep their view counts in History." },
   ]],
   ["Updates", [
     { custom: "update" },

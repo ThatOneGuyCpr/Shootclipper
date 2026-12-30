@@ -7,6 +7,7 @@ Interview status flow:
 Stop (jobs.Cancelled) unwinds without marking anything as failed: finished steps
 stay finished, so pressing Make clips again picks up where it stopped.
 """
+import json
 import time
 import traceback
 from pathlib import Path
@@ -310,9 +311,29 @@ def render_clip(cfg, clip_id, log):
     _replace_old_output(clip_id, clip.get("output_path") or "", out)
     # A re-render of a scheduled or posted clip keeps its slot and history.
     keep = clip["status"] if clip["status"] in ("scheduled", "posted") else "rendered"
-    db.update_clip(clip_id, status=keep, output_path=str(out))
+    db.update_clip(clip_id, status=keep, output_path=str(out), made_with=json.dumps(recipe(cfg, db.get_clip(clip_id))))
     log(f"   saved {out.name}")
     return out
+
+
+def recipe(cfg, clip):
+    """What a clip's video depends on, so a change made after rendering can be noticed."""
+    split = clip.get("framing") == "split"
+    return {"length": [round(clip["start"], 1), round(clip["end"], 1)], "framing": clip.get("framing") or "face",
+            "2K match": Path(clip["gameplay"]).name if split and clip.get("gameplay") else "",
+            "opening text": (clip.get("hook") or "").strip() if render.shows_hook(cfg, clip) else "",
+            "speaker": (clip.get("speaker") or "").strip() if cfg.get("name_plate", True) else ""}
+
+
+def changed_since_render(cfg, clip):
+    """What's different now from when the video was made: ["length", "2K match"], or [] (also for
+    clips rendered before this was kept)."""
+    try:
+        was = json.loads(clip.get("made_with") or "")
+    except ValueError:
+        return []
+    now = recipe(cfg, clip)
+    return [k for k in now if k in was and was[k] != now[k]]
 
 
 PREVIEW_SECONDS = 10
@@ -454,10 +475,10 @@ def resumable(log):
 
 def fresh_picks(cfg):
     """Found interviews you haven't used or turned down yet."""
-    used = {i["url"] for i in db.list_interviews() if i.get("url")}
+    used = {ingest.video_key(i["url"]) for i in db.list_interviews() if i.get("url")}
     gone = news.dismissed(cfg)
     rules = blocklist.load()     # also hides finds from before a source was blocked
-    return [p for p in news.load_picks(cfg) if p["url"] not in used and p["url"] not in gone
+    return [p for p in news.load_picks(cfg) if ingest.video_key(p["url"]) not in used and p["url"] not in gone
             and not blocklist.reason(p.get("channel", ""), p.get("title", ""), rules)]
 
 

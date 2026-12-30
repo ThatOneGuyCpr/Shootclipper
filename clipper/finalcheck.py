@@ -8,7 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import config, db, gameplay, jobs, llm, models, posting, proof, render, transcribe, util
+from . import config, db, gameplay, jobs, llm, models, pipeline, posting, proof, render, transcribe, util
 
 SCHEMA = {
     "type": "object",
@@ -96,6 +96,10 @@ def _post(cfg, clip):
     if clip.get("framing") == "split" and clip.get("gameplay") and not clip.get("gameplay_pinned") \
             and not gameplay.fits(cfg.get("gameplay_dir", ""), clip, clip["gameplay"]):
         out.append(("bad", f"The 2K footage ({Path(clip['gameplay']).name}) doesn't match this clip's matchup."))
+    late = pipeline.changed_since_render(cfg, clip)
+    if late:
+        out.append(("bad", f"You changed the {' and the '.join(late)} after this was rendered, so the video still has the "
+                           "old version. Render it again."))
     if clip.get("repeat_of"):
         o = db.get_clip(clip["repeat_of"])
         if o and o["status"] in ("scheduled", "posted"):
@@ -127,17 +131,17 @@ def _spelling(cfg, clip):
     return out
 
 
-def _key(clip):
+def _key(clip, late=()):
     p = Path(clip.get("output_path") or "")
     st = p.stat() if clip.get("output_path") and p.exists() else None
     return [st.st_mtime if st else 0, st.st_size if st else 0, render.post_text(clip), clip.get("hook") or "",
-            clip.get("gameplay") or "", clip.get("gameplay_hint") or "", clip.get("repeat_of") or 0]
+            clip.get("gameplay") or "", clip.get("gameplay_hint") or "", clip.get("repeat_of") or 0, list(late)]
 
 
 def check(cfg, clip, force=False):
     """[{"level": "bad" | "warn", "text": ...}, ...]; empty means it looks ready."""
     saved = util.read_json(_cache_path(), {})
-    key, cid = _key(clip), str(clip["id"])
+    key, cid = _key(clip, pipeline.changed_since_render(cfg, clip)), str(clip["id"])
     if not force and isinstance(saved.get(cid), dict) and saved[cid].get("key") == key:
         return saved[cid]["found"]
     found = [{"level": a, "text": b} for a, b in _video(cfg, clip) + _post(cfg, clip)]
