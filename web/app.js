@@ -21,6 +21,7 @@ function parseTime(text) {
 const stars = n => `<span class="stars">${"★".repeat(n)}<i>${"★".repeat(5 - n)}</i></span>`;
 
 const ICONS = {
+  week: '<rect x="4" y="5.5" width="16" height="14.5" rx="1"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14l2 2 4-4"/>',
   send: '<path d="M12 16V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>',
   home: '<path d="M3.5 10.5 12 4l8.5 6.5V20h-5.5v-6h-6v6H3.5z"/>',
   cut: '<circle cx="6" cy="6.5" r="2.5"/><circle cx="6" cy="17.5" r="2.5"/><path d="M8.2 7.8 20 17M8.2 16.2 20 7"/>',
@@ -97,6 +98,7 @@ function show(view) {
 }
 async function refreshView() {
   if (S.view === "home") await loadHome();
+  else if (S.view === "week") await loadWeek();
   else if (S.view === "review") await loadReview();
   else if (S.view === "library") await loadLibrary();
   else if (S.view === "bin") await loadBin();
@@ -155,6 +157,7 @@ async function poll() {
   setBadge("library", p.to_post || 0);
   setBadge("bin", p.bin || 0);
   showRecording(p.recording);
+  showSession(p.session);
   if (p.rev !== S.rev) {
     const first = S.rev === 0;
     S.rev = p.rev;
@@ -286,6 +289,70 @@ function wireHome() {
     }
   };
 }
+
+// ── WEEK ───────────────────────────────────────────────────────────────────
+const W = { d: null };
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+/** What each state is called, and the button that moves it along. */
+const WEEK = {
+  late: ["missed its time", "hot", "Pick a time"], uploaded: ["on TikTok", "ok", ""], ready: ["ready to upload", "ok", "Upload"],
+  finished: ["finished", "ok", "Open"], render: ["ready to render", "warn", "Open"],
+  record: ["needs its match", "warn", "Open 2K bin"], review: ["needs a look", "warn", "Review"], empty: ["", "", ""],
+};
+async function loadWeek() {
+  const d = await attempt(() => call("week"));
+  if (!d) return;
+  W.d = d;
+  const t = d.todo, left = d.total - d.ready;
+  $("#weekHead").textContent = !d.total ? "No posting days set" : left ? `${d.ready} of ${d.total} ready` : `All ${d.total} ready`;
+  $("#weekBar").innerHTML = d.slots.filter(s => s.state !== "late").map(s => `<i class="is-${s.state}"></i>`).join("");
+  $("#weekSub").textContent = !d.total ? "Pick your posting days in Settings > Posting and files." : "Posting slots over the next seven days.";
+  const who = t.record.length > 3 ? `${t.record.slice(0, 3).join(", ")} and ${t.record.length - 3} more` : t.record.join(", ");
+  const todo = [
+    t.late && [`${plural(t.late, "clip")} missed ${t.late === 1 ? "its" : "their"} time`, "post", "Pick a new time"],
+    t.record.length && [`Record ${plural(t.record.length, "match", "matches")} <em>${esc(who)}</em>`, "record", "Start recording"],
+    t.render.length && [`Render ${plural(t.render.length, "clip")}`, "render", "Render"],
+    t.review && [`Review ${plural(t.review, "clip")}`, "review", "Review"],
+    t.empty && [`${plural(t.empty, "slot")} with nothing to fill ${t.empty === 1 ? "it" : "them"}`, "make", "Make clips"],
+    t.fill && [`Give ${plural(t.fill, "finished clip")} ${t.fill === 1 ? "its" : "their"} time`, "fill", `Fill ${plural(t.fill, "slot")}`],
+    t.upload && [`Upload ${plural(t.upload, "clip")} to TikTok`, "post", "Open Post"],
+  ].filter(Boolean);
+  $("#weekTodo").innerHTML = todo.map(([text, k, label], i) =>
+    `<li><span>${text}</span><button class="btn ${i ? "" : "primary"}" data-w="${k}" ${S.busy && (k === "render" || k === "make") ? "disabled" : ""}>${label}</button></li>`).join("")
+    || `<li><span>${d.total ? "Every slot this week is on TikTok already. Nothing left to do." : ""}</span></li>`;
+  $("#weekList").innerHTML = d.slots.map(s => {
+    const c = s.clip, [label, tone, act] = WEEK[s.state];
+    const sub = s.state === "record" ? s.matchup : c ? c.interview : "";
+    return `<div class="week-row is-${s.state}"><div class="week-when"><b>${esc(s.day)}</b><span>${esc(s.time)}</span></div>
+      <span class="desk-thumb" style="${c && c.thumb ? `background-image:url('${c.thumb}')` : ""}"></span>
+      <div class="week-what"><b>${c ? esc(c.title) : "Nothing lined up"}</b><span>${esc(sub)}</span></div>
+      ${label ? `<span class="chip ${tone}">${label}</span>` : "<span></span>"}
+      ${act ? `<button class="btn sm" data-go="${s.state}" data-id="${c.id}">${act}</button>` : "<span></span>"}</div>`;
+  }).join("");
+}
+async function startSession() {
+  if (await attempt(() => call("session_start"))) { show("bin"); poll(); return true; }
+}
+function wireWeek() {
+  $("#weekTodo").onclick = async e => {
+    const b = e.target.closest("[data-w]"); if (!b) return;
+    const k = b.dataset.w;
+    if (k === "post") show("post");
+    else if (k === "record") { b.disabled = true; if (!await startSession()) b.disabled = false; }
+    else if (k === "render") attempt(() => call("week_render"));
+    else if (k === "review") { const s = W.d.slots.find(x => x.state === "review"); openInReview(s.clip.id); }
+    else if (k === "make") { show("home"); $("#goBtn").focus(); }
+    else if (k === "fill") { const n = await attempt(() => call("desk_fill")); if (n) toast(`${plural(n, "clip")} ${n === 1 ? "has" : "have"} a time this week`); loadWeek(); }
+  };
+  $("#weekList").onclick = e => {
+    const b = e.target.closest("[data-go]"); if (!b) return;
+    const id = +b.dataset.id, go = b.dataset.go;
+    if (go === "ready" || go === "late") { D.id = id; show("post"); }
+    else if (go === "record") show("bin");
+    else openInReview(id);
+  };
+}
+async function openInReview(id) { R.cid = id; R.d = null; show("review"); await selectClip(id); }
 
 // ── REVIEW ─────────────────────────────────────────────────────────────────
 async function loadReview(keep = false) {
@@ -820,7 +887,7 @@ async function loadLibrary() {
   const ab = L.ab;
   let stats = `<span><b>${L.banked}</b> banked</span><span><b>${L.runway_weeks}</b> weeks of runway at ${L.per_week} a week</span>`;
   if (ab.split.n && ab.plain.n) stats += `<span>Average views: <b>${ab.split.avg.toLocaleString()}</b> with 2K (${ab.split.n}), <b>${ab.plain.avg.toLocaleString()}</b> without (${ab.plain.n})</span>`;
-  else stats += `<span>Log views on posted clips to compare 2K against face-only</span>`;
+  else stats += `<span>Import your TikTok stats to compare 2K against face-only</span>`;
   $("#libStats").innerHTML = stats;
   const empty = { to_post: "Nothing waiting. Rendered clips land here, ready to upload.", scheduled: "Nothing scheduled. Use Schedule on a rendered clip to give it the next posting slot.", posted: "Nothing posted yet. Mark clips as posted to keep a history and log their views.", all: "No rendered clips yet." }[S.lib];
   $("#libGrid").innerHTML = L.items.length ? L.items.map(c => {
@@ -834,7 +901,33 @@ async function loadLibrary() {
     return `<article class="card"><div class="thumb" data-video="${esc(c.video)}" data-id="${c.id}" data-iv="${c.interview_id}"${c.source_gone ? ' data-gone="1"' : ""} style="${c.thumb ? `background-image:url('${c.thumb}')` : ""}" title="${c.source_gone ? "Hover to play. Click to open the video (its interview has been cleaned up, so it can't be re-cut in Review)." : "Hover to play. Click to open in Review."}">${c.missing ? '<div class="gone">The video file was moved or deleted</div>' : ""}<span class="lay">${c.framing === "split" ? "2K" : c.framing === "wide" ? "Wide" : "Face"}</span><span class="len">${fmt(c.length)}</span></div><div class="card-body"><div class="card-title" title="${esc(c.title)}">${esc(c.title)}</div><div class="card-sub">${sub}</div>${c.game_off ? `<div class="card-warn" title="Rendered before 2K matching got stricter. Open it in Review, pick another capture or switch to Face only, then Render clip. A scheduled clip keeps its slot.">2K doesn't match. Should be ${esc(c.game_off)}</div>` : ""}<div class="card-actions">${actions}</div>${views}</div></article>`;
   }).join("") : `<div class="empty">${empty}</div>`;
 }
+/** View counts out of a TikTok Studio export: shows what it found before saving any of it. */
+async function importStats() {
+  const d = await attempt(() => call("stats_open"));
+  if (!d) return;
+  const m = d.matches, box = $("#statsModal"), rest = (name, list) => list.length ? `<details><summary>${name}</summary><ul>${list.map(t => `<li>${esc(t || "(no caption)")}</li>`).join("")}</ul></details>` : "";
+  $("#statsTitle").textContent = m.length ? `${plural(m.length, "clip")} found in ${d.file}` : "None of your clips are in this file";
+  $("#statsHint").textContent = m.length ? "Untick anything that's matched to the wrong clip. Saved views never go down, so a file that only covers a few days is fine."
+    : `It lists ${plural(d.rows, "video")}, but none match a clip marked as posted in Library.`;
+  $("#statsList").innerHTML = m.map((x, i) => `<label class="stats-row"><input type="checkbox" data-i="${i}" ${x.sure ? "checked" : ""}><div><b>${esc(x.title)}</b><span>${x.sure ? "" : "Not sure about this one. "}On TikTok: ${esc(x.row_title || x.link)}</span></div><div class="stats-n"><b>${x.views.toLocaleString()} views</b><span>${x.was ? `was ${x.was.toLocaleString()}` : ""}${x.was && x.avg_watch ? ", " : ""}${x.avg_watch ? `watched ${Math.round(x.avg_watch)}s` : ""}</span></div></label>`).join("")
+    + rest(`${plural(d.others.length, "video")} in the file that ${d.others.length === 1 ? "isn't" : "aren't"} a ShootClipper clip`, d.others)
+    + rest(`${plural(d.missing.length, "posted clip")} not in the file`, d.missing);
+  const picked = () => $$("#statsList input:checked").map(i => m[+i.dataset.i]);
+  const count = () => { const n = picked().length; $("#statsOk").textContent = `Save ${plural(n, "view count")}`; $("#statsOk").disabled = !n; };
+  $("#statsOk").hidden = !m.length;
+  $("#statsCancel").textContent = m.length ? "Cancel" : "Close";
+  $("#statsList").onchange = count;
+  $("#statsCancel").onclick = () => { box.hidden = true; };
+  $("#statsOk").onclick = async () => {
+    const n = await attempt(() => call("stats_save", picked()));
+    if (n) { box.hidden = true; toast(`Saved views for ${plural(n, "clip")}`); loadLibrary(); }
+  };
+  count();
+  box.hidden = false;
+}
 function wireLibrary() {
+  $("#statsBtn").onclick = importStats;
+  document.addEventListener("keydown", e => { if (e.key === "Escape") $("#statsModal").hidden = true; });
   $("#libSeg").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.lib = b.dataset.w; $$("#libSeg button").forEach(x => x.classList.toggle("on", x === b)); loadLibrary(); };
   $("#openReadyBtn").onclick = () => attempt(() => call("open_folder", "ready"));
   const grid = $("#libGrid");
@@ -878,11 +971,15 @@ async function loadBin() {
   B.groups = d.groups;
   const n = d.groups.reduce((a, g) => a + g.clips.length, 0);
   $("#binIntro").textContent = n
-    ? `${n} ${n === 1 ? "clip needs" : "clips need"} a 2K match before ${n === 1 ? "it renders" : "they render"}. Open OBS and the game, press Record on a matchup, play it, then stop here or in OBS. The recording is named and attached for you.`
+    ? `${n} ${n === 1 ? "clip needs" : "clips need"} a 2K match before ${n === 1 ? "it renders" : "they render"}. Open OBS and the game, then record them one after another. Each recording is named and attached for you.`
     : "Clips that need a 2K match wait here, grouped by matchup.";
   $("#openGameBtn").hidden = !d.folder;
   const ready = d.groups.filter(g => g.capture_name).reduce((a, g) => a + g.clips.length, 0);
-  $("#binReadyBtn").hidden = !ready;
+  B.toRecord = d.groups.filter(g => !g.capture_name).length;
+  $("#sessionBtn").textContent = B.toRecord > 1 ? `Record all ${B.toRecord} matches` : "Record this match";
+  $("#sessionBtn").hidden = !B.toRecord || !!B.session;
+  $("#binReadyBtn").hidden = !ready || !!B.session;
+  $("#binReadyBtn").classList.toggle("primary", !B.toRecord);
   $("#binReadyBtn").disabled = S.busy;
   $("#binReadyBtn").textContent = `Render ${ready} ready ${ready === 1 ? "clip" : "clips"}`;
   $("#binList").innerHTML = d.groups.length ? d.groups.map((g, gi) => {
@@ -929,7 +1026,44 @@ function showRecording(rec) {
       el.querySelector(".rec-need").classList.toggle("ok", rec.seconds >= rec.need);
     }
   });
-  $$("#binList [data-b=record]").forEach(b => { b.disabled = !!rec; });
+  $$("#binList [data-b=record]").forEach(b => { b.disabled = !!rec || !!(B.session && B.session.on); });
+}
+/** The recording session. It's rebuilt only when something changes, so its buttons hold still
+    while the clock runs. */
+function showSession(s) {
+  const was = B.session;
+  B.session = s || null;
+  if (!!was !== !!s && S.view === "bin") loadBin();
+  const box = $("#sessionPanel");
+  box.hidden = !s;
+  if (!s) { B.sessionLook = ""; return; }
+  const live = s.recording !== null, cur = s.current;
+  const look = JSON.stringify({ ...s, recording: live });
+  if (look !== B.sessionLook) {
+    B.sessionLook = look;
+    const done = s.done.length ? `<ul class="session-done">${s.done.map(d => `<li class="${d.error || d.short ? "bad" : ""}"><span>${esc(d.matchup)}</span><span>${d.error ? "not attached" : fmt(d.seconds) + (d.short ? ", too short" : "")}</span></li>`).join("")}</ul>` : "";
+    const note = s.note ? `<p class="session-note ${s.wrong ? "wrong" : ""}">${esc(s.note)}</p>` : "";
+    const btn = (k, label, kind = "", off = false) => `<button class="btn ${kind}" data-s="${k}" ${off ? "disabled" : ""}>${label}</button>`;
+    const good = s.done.filter(d => !d.error).length;
+    if (s.over || !cur) {
+      box.innerHTML = `<h3>${good ? `${plural(good, "match", "matches")} recorded` : "Recording session ended"}</h3>${note}${done}
+        <div class="session-foot">${good ? btn("render", "Render the clips that are ready", "primary", S.busy || s.saving) : ""}${s.on && s.done.length ? btn("redo", "Redo last") : ""}${btn(s.on ? "finish" : "close", s.on ? "Finish" : "Close")}</div>`;
+    } else {
+      const clips = cur.clips.length === 1 ? `For “${esc(cur.clips[0])}”.` : `For ${cur.clips.length} clips.`;
+      box.innerHTML = `<div class="session-now"><div><h3>${esc(cur.matchup)}</h3><p>${clips} Finish on the winner screen. ${esc(cur.note)}</p>${note}</div>
+        <div class="session-clock ${live ? "live" : ""}"><b></b><span></span></div></div>
+        <div class="session-meter"><i></i></div>
+        <p>${s.next ? `Then ${esc(s.next.matchup)}${s.left > 1 ? ` and ${s.left - 1} more` : ""}. ` : "This is the last one. "}A start/stop recording hotkey in OBS works here too, so you can stay in the game.</p>
+        <div class="session-foot">${live ? btn("stop", "Stop, save and go on", "primary") : btn("record", "Record", "primary")}${btn("skip", "Skip this one", "", live)}${s.done.length ? btn("redo", "Redo last", "", live) : ""}${btn("end", live ? "Save and end session" : "End session")}</div>${done}`;
+    }
+  }
+  if (cur && !s.over) {
+    const n = live ? s.recording : 0, enough = n >= cur.need, clock = $(".session-clock", box), bar = $(".session-meter i", box);
+    $("b", clock).textContent = fmt(n);
+    $("span", clock).textContent = enough ? "long enough, finish the match" : `of at least ${fmt(cur.need)}`;
+    clock.classList.toggle("ok", enough); bar.classList.toggle("ok", enough);
+    bar.style.width = `${Math.min(100, n / cur.need * 100)}%`;
+  }
 }
 async function stopRecording() {
   if (await attempt(() => call("obs_stop"))) toast("Stopping. The recording is attached in a moment.");
@@ -937,6 +1071,17 @@ async function stopRecording() {
 function wireBin() {
   $("#binReadyBtn").onclick = () => attempt(() => call("bin_render_ready"));
   $("#sbRec").onclick = stopRecording;
+  $("#sessionBtn").onclick = async e => { const b = e.currentTarget; b.disabled = true; await startSession(); b.disabled = false; };
+  $("#sessionPanel").onclick = async e => {
+    const b = e.target.closest("[data-s]"); if (!b) return;
+    const k = b.dataset.s;
+    b.disabled = true;
+    if (k === "render") { if (await attempt(() => call("bin_render_ready")) && B.session && B.session.on) await attempt(() => call("session_press", "end")); }
+    else if (k === "finish") { await attempt(() => call("session_press", "end")); }
+    else await attempt(() => call("session_press", k));
+    B.sessionLook = "";
+    poll();
+  };
   $("#openGameBtn").onclick = () => attempt(() => call("open_folder", "game"));
   $("#binList").onclick = async e => {
     const b = e.target.closest("[data-b]");
@@ -973,7 +1118,9 @@ async function loadDesk() {
   const todo = d.scheduled.filter(c => !c.uploaded);
   if (!allDesk().some(c => c.id === D.id)) D.id = (todo[0] || d.waiting[0] || d.scheduled[0] || {}).id || null;
   renderDeskList();
-  renderDeskMain();
+  // A background job finishing refreshes this screen; don't take a caption away mid-sentence.
+  const typing = $("#deskMain").contains(document.activeElement) && document.activeElement.matches("textarea, input");
+  if (!(typing && D.shown === D.id)) renderDeskMain();
   (async () => { for (const c of todo) { if (S.view !== "post") return; await deskCheck(c.id); } })();   // one at a time
 }
 function deskCheckChip(id) {
@@ -1007,6 +1154,7 @@ function renderDeskMain() {
   if (sched && !c.uploaded && c.late) notes.push("This time has passed. Pick a new one, or post it now.");
   if (sched && !c.uploaded && c.far) notes.push("This is more than 10 days out, which TikTok's scheduler may not allow yet.");
   const left = D.d.scheduled.filter(x => !x.uploaded).length;
+  D.shown = c.id;
   $("#deskMain").innerHTML = `
     <video id="deskVideo" src="${esc(c.video)}" controls preload="metadata" playsinline></video>
     <div class="desk-steps">
@@ -1303,6 +1451,7 @@ function boot() {
   $("#updBtn").onclick = async () => { const m = await attempt(() => call("install_update")); if (m) toast(m); poll(); };
   wireHome(); wireReview(); wireLibrary(); wireBin(); wireDesk(); wireSettings();
   wireTitlebar();
+  wireWeek();
   showEditor(false);
   applyTheme(document.documentElement.dataset.theme || "system");
   const hash = location.hash.slice(1);

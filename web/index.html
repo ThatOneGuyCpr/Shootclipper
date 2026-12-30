@@ -22,6 +22,7 @@
   <nav class="rail" aria-label="Sections">
     <div class="mark" title="Shoot Clipper"><svg viewBox="0 0 24 24"><path d="M4 5h16v3H4zM4 10.5h10v3H4zM4 16h16v3H4z"/></svg></div>
     <button class="rail-btn" data-view="home" title="Home"><span class="ico" data-ico="home"></span><span>Home</span></button>
+    <button class="rail-btn" data-view="week" title="This week's posting slots and what's left to do"><span class="ico" data-ico="week"></span><span>Week</span></button>
     <button class="rail-btn" data-view="review" title="Review"><span class="ico" data-ico="cut"></span><span>Review</span></button>
     <button class="rail-btn" data-view="bin" title="Clips waiting for 2K footage"><span class="ico" data-ico="pad"></span><span>2K bin</span></button>
     <button class="rail-btn" data-view="library" title="Library"><span class="ico" data-ico="grid"></span><span>Library</span></button>
@@ -70,6 +71,17 @@
               <div class="scroll" id="newsList"></div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- WEEK -->
+      <section class="view" id="view-week" hidden>
+        <div class="week">
+          <div class="panel week-top">
+            <div class="week-score"><h2 id="weekHead"></h2><div class="week-bar" id="weekBar" aria-hidden="true"></div><p class="hint" id="weekSub"></p></div>
+            <ul class="week-todo" id="weekTodo"></ul>
+          </div>
+          <div class="panel week-list"><div class="scroll" id="weekList"></div></div>
         </div>
       </section>
 
@@ -181,10 +193,11 @@
       <section class="view" id="view-bin" hidden>
         <div class="lib-top">
           <p class="bin-intro" id="binIntro">Clips that need a 2K match before they render, grouped by matchup.</p>
-          <button class="btn primary" id="binReadyBtn" hidden></button>
+          <button class="btn primary" id="sessionBtn" hidden title="Record every matchup back to back, without coming back here between matches"></button>
+          <button class="btn" id="binReadyBtn" hidden></button>
           <button class="btn" id="openGameBtn">Open 2K folder</button>
         </div>
-        <div class="lib-scroll"><div class="bin-list" id="binList"></div></div>
+        <div class="lib-scroll"><section class="session" id="sessionPanel" aria-live="polite" hidden></section><div class="bin-list" id="binList"></div></div>
       </section>
 
       <!-- POSTING DESK -->
@@ -203,6 +216,7 @@
         <div class="lib-top">
           <div class="seg" id="libSeg"><button data-w="to_post" class="on">To post</button><button data-w="scheduled">Scheduled</button><button data-w="posted">Posted</button><button data-w="all">All</button></div>
           <div class="lib-stats" id="libStats"></div>
+          <button class="btn" id="statsBtn" title="Fill in view counts from a file you download in TikTok Studio">Import TikTok stats</button>
           <button class="btn" id="openReadyBtn">Open folder</button>
         </div>
         <div class="lib-scroll"><div class="lib-grid" id="libGrid"></div></div>
@@ -234,6 +248,14 @@
     <p class="hint" id="modalHint"></p>
     <textarea id="modalText" rows="12"></textarea>
     <div class="modal-actions"><button class="btn" id="modalCancel">Cancel</button><button class="btn primary" id="modalOk">OK</button></div>
+  </div>
+</div>
+<div class="modal" id="statsModal" hidden>
+  <div class="modal-card stats-card" role="dialog" aria-labelledby="statsTitle">
+    <h3 id="statsTitle"></h3>
+    <p class="hint" id="statsHint"></p>
+    <div class="scroll stats-list" id="statsList"></div>
+    <div class="modal-actions"><button class="btn" id="statsCancel">Cancel</button><button class="btn primary" id="statsOk"></button></div>
   </div>
 </div>
 <div class="toasts" id="toasts" aria-live="polite"></div>

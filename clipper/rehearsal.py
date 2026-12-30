@@ -162,6 +162,8 @@ class Rehearsal:
         assert self.call("desk_fill") == 2
         queue = self.call("desk")["scheduled"]
         assert len({c["slot"] for c in queue}) == 2, "two clips got the same slot"
+        week = self.call("week")
+        assert week["ready"] == 2, f"the week screen counts {week['ready']} ready, not 2"
         for c in queue:
             bad = [f["text"] for f in self.call("final_check", c["id"]) if f["level"] != "warn"]
             assert not bad, bad

@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import (analyze, applog, backup, cleanup, config, db, encoder, finalcheck, gameplay, ingest, jobs, jsruntime, models, news,
-               obs, parts, pipeline, posting, remind, render, signals, transcribe, twokbin, updater, util, ytdlp, winframe)
+               obs, parts, pipeline, planner, posting, remind, render, signals, tiktokstats, transcribe, twokbin, updater, util, ytdlp, winframe)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -74,6 +74,7 @@ class Api:
         self._rev = 1
         self._last_poll = dt.datetime.now()
         self._recorder = obs.Recorder()
+        self._session = obs.Session()
         self._badges = None
         self._log("Shoot Clipper started")
         if not util.have("ffmpeg") or not util.have("ffprobe"):
@@ -206,32 +207,20 @@ class Api:
                 return ""
         return self._media(t)
 
-    def _next_slot(self, after=None):
-        """(label, ISO time) of the next free posting slot (later than `after`, if given)."""
-        taken = db.taken_slots()
-        days = self._cfg.get("post_days", [0, 2, 4])
-        hh, mm = map(int, str(self._cfg.get("post_time", "19:30")).split(":"))
-        now = dt.datetime.now()
-        for i in range(0, 120):
-            slot = (now + dt.timedelta(days=i)).replace(hour=hh, minute=mm, second=0, microsecond=0)
-            if slot.weekday() in days and slot > max(now, after or now):
-                label = slot.strftime("%a %b %d %I:%M %p")
-                if label not in taken:
-                    return label, slot.isoformat(timespec="minutes")
-        return "", ""
-
     # ── status ──────────────────────────────────────────────────────────────
 
     @exposed
     def poll(self, since=0):
         self._last_poll = dt.datetime.now()
+        session = self._session.status()            # outside our lock: the session logs through it
+        recording = self._recorder.status() or self._session_recording(session)
         with self._lock:
             lines = self._log_lines[int(since):]
             return {"busy": self._busy, "label": self._label, "steps": list(self._steps),
                     "progress": self._progress, "error": self._job_error, "rev": self._rev,
                     "log": lines, "next": int(since) + len(lines),
                     "update": self._update["latest"] if self._update else "",
-                    "bin": self._bin_count(), **self._waiting(), "recording": self._recorder.status()}
+                    "bin": self._bin_count(), **self._waiting(), "recording": recording, "session": session}
 
     @exposed
     def window_action(self, what):
@@ -751,7 +740,7 @@ class Api:
         posting.settle()
         clips = db.list_clips(statuses=statuses)
         if which == "scheduled":
-            clips.sort(key=lambda c: c["scheduled_for"])
+            clips.sort(key=lambda c: c.get("scheduled_at") or "~")
         items = [{
             "id": c["id"], "interview_id": c["interview_id"], "title": c["title"],
             "interview": c["interview_title"], "rating": c["rating"], "status": c["status"],
@@ -821,6 +810,8 @@ class Api:
     def obs_record(self, ids):
         """Start an OBS recording for this matchup. When it stops, it's attached to these clips."""
         ids = [int(i) for i in ids]
+        if self._session.on:
+            raise RuntimeError("A recording session is running. Record from there, or end it first.")
         group = next((g for g in twokbin.groups(self._cfg) if {c["id"] for c in g["clips"]} & set(ids)), None)
         if not group:
             raise ValueError("Those clips aren't in the 2K bin any more.")
@@ -832,27 +823,85 @@ class Api:
 
     @exposed
     def obs_stop(self):
-        self._recorder.stop()
+        if self._session.on:
+            self._session.press("stop")
+        else:
+            self._recorder.stop()
+        return True
+
+    # a recording session: every matchup in the bin, one after another
+
+    def _session_recording(self, s):
+        if not s or s["recording"] is None:
+            return None
+        g = s["current"] or {"matchup": "a match", "ids": [], "need": 0}
+        return {"matchup": g["matchup"], "ids": g["ids"], "need": g["need"], "seconds": s["recording"]}
+
+    @exposed
+    def session_start(self):
+        if self._recorder.now:
+            raise RuntimeError("A recording is already running. Stop it first.")
+
+        def following(skip):
+            return next((g for g in twokbin.groups(self._cfg)
+                         if not g["capture"] and not {c["id"] for c in g["clips"]} & skip), None)
+
+        def say(title, text):
+            threading.Thread(target=remind.notify, args=(title, text), daemon=True).start()
+        self._session.start(following, self._session_save, self._session_undo, say)
+        self._log(f"● Recording session: {self._session.left + 1} to record, starting with "
+                  f"{self._session.current['matchup']}")
+        self._bump()
+        return True
+
+    def _session_save(self, group, path, seconds):
+        try:
+            return self._attach_recording([c["id"] for c in group["clips"]], group["matchup"], path, seconds)
+        finally:
+            self._bump()
+
+    def _session_undo(self, group, saved, original):
+        """Redo: take the last capture off its clips. The app's own copy goes, so a bad take isn't
+        picked up later; the file OBS made is left alone."""
+        for c in group["clips"]:
+            now = db.get_clip(c["id"])
+            if now and saved and now["gameplay"] == saved:
+                parts.update(c["id"], gameplay="")
+        if saved and Path(saved).exists() and Path(original).exists() \
+                and Path(saved).resolve() != Path(original).resolve():
+            Path(saved).unlink()
+        self._log(f"Recording {group['matchup']} again")
+        self._bump()
+
+    @exposed
+    def session_press(self, what):
+        self._session.press(what)
+        self._bump()
         return True
 
     def _recorded(self, ids, matchup, path, seconds):
         """Runs when OBS has finished the file, however the recording was stopped."""
         try:
-            still = [i for i in ids if (db.get_clip(i) or {}).get("status") == twokbin.STATUS]
-            if not still:
-                self._log(f"Recorded {matchup}, but its clips left the 2K bin meanwhile. The file is {path}")
-                return
-            used = twokbin.attach(self._cfg, still, path, self._log)
-            self._log(f"✓ Recorded {matchup} ({util.ts(seconds)}) and attached {Path(used).name}")
-            need = max(c["end"] - c["start"] + parts.seconds_after(c) for c in map(db.get_clip, still)) \
-                * float(self._cfg.get("gameplay_speed", 2.0) or 2.0)
-            if seconds < need:
-                self._log(f"   ⚠ The longest clip needs {util.ts(need)}, so this one will run out. Record another "
-                          "of the same matchup and the app joins them.")
+            self._attach_recording(ids, matchup, path, seconds)
         except Exception as e:
             self._log(f"✗ Recorded {matchup}, but couldn't attach it: {e}. The file is {path}")
         finally:
             self._bump()
+
+    def _attach_recording(self, ids, matchup, path, seconds):
+        """Give a finished recording to its clips. Returns the file they use, or "" if they've gone."""
+        still = [i for i in ids if (db.get_clip(i) or {}).get("status") == twokbin.STATUS]
+        if not still:
+            self._log(f"Recorded {matchup}, but its clips left the 2K bin meanwhile. The file is {path}")
+            return ""
+        used = twokbin.attach(self._cfg, still, path, self._log)
+        self._log(f"✓ Recorded {matchup} ({util.ts(seconds)}) and attached {Path(used).name}")
+        need = max(c["end"] - c["start"] + parts.seconds_after(c) for c in map(db.get_clip, still)) \
+            * float(self._cfg.get("gameplay_speed", 2.0) or 2.0)
+        if seconds < need:
+            self._log(f"   ⚠ The longest clip needs {util.ts(need)}, so this one will run out. Record another "
+                      "of the same matchup and the app joins them.")
+        return used
 
     def _record_failed(self, matchup, error):
         self._log(f"✗ Recording {matchup} stopped: {error}")
@@ -888,7 +937,10 @@ class Api:
                 c = db.get_clip(cid)
                 if c["status"] == "rejected":
                     continue
-                if with_2k:
+                was = c["status"]
+                if with_2k is None and was != twokbin.STATUS:
+                    pass                    # an approved clip: render it the way it's set up
+                elif with_2k or with_2k is None:
                     db.update_clip(cid, status="approved", framing="split",
                                    gameplay=twokbin.capture_for(self._cfg, c))
                 else:
@@ -897,16 +949,16 @@ class Api:
                     pipeline.render_clip(self._cfg, cid, self._log)
                     done.append(cid)
                 except jobs.Cancelled:
-                    db.update_clip(cid, status=twokbin.STATUS)
+                    db.update_clip(cid, status=was)
                     raise
                 except Exception as e:      # keep it in the bin and carry on with the rest
-                    db.update_clip(cid, status=twokbin.STATUS)
+                    db.update_clip(cid, status=was)
                     self._log(f"✗ render failed for “{c['title']}”: {e}")
             if done:
                 self._log(f"★ Rendered {len(done)} clip{'s' if len(done) != 1 else ''}. They're in Library.")
             if len(done) < len(ids):
-                raise RuntimeError("Some clips didn't render; they're still in the 2K bin.")
-        return self._start("Rendering from the 2K bin", ["render"], job)
+                raise RuntimeError("Some clips didn't render; they're still where they were.")
+        return self._start("Rendering this week's clips" if with_2k is None else "Rendering from the 2K bin", ["render"], job)
 
     @exposed
     def post_text(self, cid):
@@ -914,11 +966,7 @@ class Api:
 
     @exposed
     def schedule(self, cid):
-        slot, at = self._next_slot(posting.after(db.get_clip(int(cid))))     # Part 2 waits for Part 1
-        if not slot:
-            raise RuntimeError("No free posting slot. Pick posting days in Settings > Posting and files.")
-        db.update_clip(int(cid), status="scheduled", scheduled_for=slot, scheduled_at=at, reminded=0,
-                       uploaded_at="")
+        slot = posting.label(posting.schedule(self._cfg, cid))
         self._log(f"Slotted for {slot}. Set the same time in TikTok Studio when you upload.")
         return slot
 
@@ -933,6 +981,48 @@ class Api:
         db.update_clip(int(cid), status="rendered", posted_at="", scheduled_for="", scheduled_at="",
                        uploaded_at="")
         return True
+
+    # ── the week ahead ──────────────────────────────────────────────────────
+
+    @exposed
+    def week(self):
+        posting.settle()
+        w = planner.week(self._cfg)
+        w["slots"] = [{
+            "at": at.isoformat(timespec="minutes"), "day": at.strftime("%a %b %d").replace(" 0", " "),
+            "time": at.strftime("%I:%M %p").lstrip("0"), "state": state, "matchup": matchup,
+            "clip": c and {"id": c["id"], "title": c["title"], "speaker": c.get("speaker") or "",
+                           "interview": c["interview_title"], "length": c["end"] - c["start"], "part": c.get("part") or 0,
+                           "thumb": self._thumb(c)},
+        } for at, state, c, matchup in w["slots"]]
+        return w
+
+    @exposed
+    def week_render(self):
+        """Render the clips this week is waiting on that have everything they need."""
+        ids = planner.week(self._cfg)["todo"]["render"]
+        if not ids:
+            raise RuntimeError("Nothing this week is waiting to render.")
+        return self._start_bin_render(ids, None)
+
+    # ── TikTok stats ────────────────────────────────────────────────────────
+
+    @exposed
+    def stats_open(self):
+        """Pick a TikTok Studio export and see which posted clips it covers. Saves nothing yet."""
+        picked = self._dialog("open", allow_multiple=False,
+                              file_types=("TikTok stats (*.xlsx;*.csv;*.zip)", "All files (*.*)"), directory="")
+        if not picked:
+            return None
+        posting.settle()
+        return dict(tiktokstats.match(tiktokstats.read(picked[0])), file=Path(picked[0]).name)
+
+    @exposed
+    def stats_save(self, matches):
+        n = tiktokstats.save(matches)
+        self._log(f"✓ Saved TikTok views for {n} clip{'s' if n != 1 else ''}")
+        self._bump()
+        return n
 
     # ── posting desk ────────────────────────────────────────────────────────
 

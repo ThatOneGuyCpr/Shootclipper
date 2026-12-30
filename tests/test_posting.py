@@ -117,3 +117,31 @@ def test_final_check_without_claude_still_checks_the_video(cfg, claude, tmp_path
     assert [f["level"] for f in found] == ["note"] and "credit has run out" in found[0]["text"]
     assert not (config.APP_DIR / "finalcheck.json").exists() or \
         str(c["id"]) not in (config.APP_DIR / "finalcheck.json").read_text()
+
+
+def test_part_two_never_gets_ahead(cfg):
+    a, b = (c["id"] for c in clips("Flair", "Flair"))
+    db.update_clip(a, part=1, part_group=a)
+    db.update_clip(b, part=2, part_group=a)
+    with pytest.raises(ValueError, match="Give Part 1 its time first"):
+        posting.schedule(cfg, b, SUNDAY)
+    assert posting.schedule(cfg, a, SUNDAY).strftime("%a") == "Mon"
+    assert posting.schedule(cfg, b, SUNDAY).strftime("%a") == "Wed"
+    with pytest.raises(ValueError, match="Move Part 2 first"):
+        posting.move(a, "2026-12-31T19:30", SUNDAY)
+    with pytest.raises(ValueError, match="has to be later"):
+        posting.move(b, "2026-12-28T18:00", SUNDAY)
+    # Part 1 taken off and put back on: it takes Part 2's place instead of landing after it.
+    c, = clips("Piper")
+    Api().desk_unschedule(a)
+    posting.schedule(cfg, c["id"], SUNDAY)
+    posting.schedule(cfg, a, SUNDAY)
+    when = {i: db.get_clip(i)["scheduled_at"][:10] for i in (a, b, c["id"])}
+    assert when == {c["id"]: "2026-12-28", a: "2026-12-30", b: "2027-01-01"}
+
+
+def test_library_lists_scheduled_clips_by_date(cfg):
+    clips("Flair", "Heenan", "Piper")
+    posting.fill(cfg, SUNDAY)
+    got = [i["scheduled_for"][:3] for i in Api().library("scheduled")["data"]["items"]]
+    assert got == ["Mon", "Wed", "Fri"]

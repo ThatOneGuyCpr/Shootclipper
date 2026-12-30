@@ -59,6 +59,37 @@ def after(clip):
     return _when(first) if first else None
 
 
+def _in_order(clip, at):
+    """Raise if this time would put Part 2 ahead of Part 1."""
+    other = parts.partner(clip)
+    when = _when(other) if other and other["status"] in ("scheduled", "posted") else None
+    if not when:
+        return
+    if clip["part"] == 1 and at >= when:
+        raise ValueError(f"Part 2 goes out {label(when)}, so Part 1 has to be earlier. Move Part 2 first.")
+    if clip["part"] == 2 and at <= when:
+        raise ValueError(f"Part 1 goes out {label(when)}, so Part 2 has to be later.")
+
+
+def schedule(cfg, cid, now=None):
+    """Give one clip the next free slot, keeping Part 1 ahead of Part 2. Returns the time."""
+    now = now or dt.datetime.now()
+    clip = db.get_clip(int(cid))
+    other = parts.partner(clip)
+    if clip.get("part") == 2 and other and other["status"] not in ("scheduled", "posted"):
+        raise ValueError("Give Part 1 its time first, so the two go out in order.")
+    slots = [s for s in open_slots(cfg, now, days=120) if s > (after(clip) or now)]
+    if not slots:
+        raise RuntimeError("No free posting slot. Pick posting days in Settings > Posting and files.")
+    at = slots[0]
+    then = _when(other) if clip.get("part") == 1 and other and other["status"] == "scheduled" else None
+    if then and at >= then and then > now and not other.get("uploaded_at"):
+        give_slot(other["id"], at)          # Part 1 takes Part 2's place and Part 2 moves back
+        at = then
+    give_slot(clip["id"], at)
+    return at
+
+
 def _part_ready(clip, at):
     if clip.get("part") != 2:
         return True
@@ -112,5 +143,6 @@ def move(cid, text, now=None):
                   if c["id"] != int(cid) and c["scheduled_for"] == label(at)), None)
     if other:
         raise ValueError(f"“{other['title']}” already has that time.")
+    _in_order(db.get_clip(int(cid)), at)
     give_slot(cid, at)
     return label(at)

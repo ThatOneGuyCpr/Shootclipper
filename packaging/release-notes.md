@@ -1,5 +1,7 @@
-- Two-part clips can use two different 2K matches. In Review, pick "One match" or "A match each" under the layout. With a match each, both parts get their own capture and their own finish, and you can change who's in either one.
-- In the 2K bin, each part with its own match gets its own card, and the app won't give both parts the same recording by itself.
-- Settings has a "2K for two-part clips" choice for how new ones start out.
-- With one match, choosing a capture for either part now sets both, so the footage always lines up.
-- Part 1 and Part 2 are labeled in the clip list.
+- New Week screen: every posting slot for the next seven days, what fills it, and what's left to do, with a button for each step.
+- Recording sessions: press Record all matches in the 2K bin and go straight through them. Start and stop with your OBS hotkey if you like; each match is saved to the right clips and the next one comes up. Redo last fixes a bad take.
+- Import TikTok stats: in Library, pick a file downloaded from TikTok Studio to fill in views and average watch time. You see the matches before anything is saved.
+- Downloads: when YouTube refuses a video, every other route is now tried, including your sign-in. A half-finished download can no longer end up as a video with no sound.
+- Part 2 can't be scheduled ahead of Part 1 any more.
+- Library's Scheduled tab is in date order.
+- A caption you're typing in Post is no longer lost when a render finishes.

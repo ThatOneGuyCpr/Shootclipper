@@ -152,7 +152,9 @@ def performance_notes(rows=None, min_clips=8):
     median = views[len(views) // 2]
 
     def line(r):
-        return (f"- {r['views']:,} views: “{r['title']}” ({r['speaker'] or 'unknown'}, "
+        length = r["end"] - r["start"]
+        held = f", watched {r['avg_watch']:.0f}s of it on average" if r.get("avg_watch") and length > 0 else ""
+        return (f"- {r['views']:,} views{held}: “{r['title']}” ({r['speaker'] or 'unknown'}, "
                 f"{r['end'] - r['start']:.0f}s, {'2K split' if r['framing'] == 'split' else r['framing']})")
 
     def avg(group):

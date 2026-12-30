@@ -62,10 +62,10 @@ def init():
         if "review_hidden" not in cols:
             c.execute("ALTER TABLE interviews ADD COLUMN review_hidden INTEGER DEFAULT 0")
         ccols = {r[1] for r in c.execute("PRAGMA table_info(clips)")}
-        for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover", "uploaded_at"):
+        for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover", "uploaded_at", "tiktok_url"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} TEXT DEFAULT ''")
-        for col in ("teaser_start", "teaser_end"):
+        for col in ("teaser_start", "teaser_end", "avg_watch"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} REAL DEFAULT 0")
         for col in ("reminded", "proofed", "repeat_of", "gameplay_pinned", "part", "part_group", "show_hook", "own_match"):
@@ -208,7 +208,7 @@ def usage_since(t):
 def performance():
     """Posted clips with logged views, newest first, for learning what works."""
     return _rows("SELECT c.title, c.speaker, c.framing, c.views, c.hook, c.rating, c.start, c.end, "
-                 "c.posted_at, i.source_label FROM clips c JOIN interviews i ON i.id = c.interview_id "
+                 "c.posted_at, c.avg_watch, i.source_label FROM clips c JOIN interviews i ON i.id = c.interview_id "
                  "WHERE c.status = 'posted' AND c.views > 0 ORDER BY c.posted_at DESC LIMIT 200")
 
 
