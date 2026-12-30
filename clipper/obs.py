@@ -385,10 +385,10 @@ class Session:
     def _redo(self):
         for t in self.saving:
             t.join()
-        with self.lock:
-            entry = self.done.pop()
+        entry = self.done[-1]
         self.undo(entry["group"], entry["saved"], entry["path"])      # writes to the app's log: not under our lock
         with self.lock:
+            self.done.pop()
             self.skip -= self._ids(entry["group"])
             self._advance(entry["group"])
             self.note, self.wrong = f"Record {entry['group']['matchup']} again.", False
