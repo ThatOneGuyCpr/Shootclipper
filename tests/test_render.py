@@ -126,3 +126,34 @@ def test_split_layout_reframes_up_and_down_when_the_speaker_changes(cfg, media, 
     info = util.probe(out)
     assert (info["width"], info["height"]) == (1080, 1920) and info["duration"] == pytest.approx(8.0, abs=0.3)
     assert seen["crop_w"] > 0
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("framing, style", [("split", "seam"), ("split", "single"), ("face", "seam"), ("wide", "seam")])
+def test_name_plate_stays_clear_of_tiktoks_text(cfg, media, tmp_path, log, framing, style):
+    """The white box, found in the finished video: above TikTok's username line, in from the edge
+    that tall phones trim, and not touching the captions."""
+    import cv2
+    import numpy as np
+    cfg.update(find_match_end=False, caption_style=style)
+    black = tmp_path / "black.mp4"
+    util.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=640x360:r=30:d=14", "-f", "lavfi", "-i",
+              "anullsrc", "-shortest", "-pix_fmt", "yuv420p", str(black)])
+    iv = {"source_path": str(black), "title": "x", "source_preset": "", "source_label": "Chris Van Vliet Interview"}
+    c = clip(framing=framing, gameplay=str(black), speaker="AJ Styles")
+
+    def frame(**kw):
+        out = render.render_clip(dict(cfg, **kw), iv, c, words(5, 13), tmp_path, log)
+        cap = cv2.VideoCapture(str(out))
+        cap.set(cv2.CAP_PROP_POS_MSEC, 3000)
+        ok, img = cap.read()
+        cap.release()
+        assert ok
+        return img.min(axis=2) > 200
+    with_plate, without = frame(), frame(name_plate=False)
+    rows = np.where(with_plate[1000:, 75:85].all(axis=1))[0] + 1000
+    assert 1400 < rows.min() and 1520 < rows.max() < 1575
+    cols = np.where(with_plate[rows.max() - 6])[0]
+    assert 66 <= cols.min() and cols.max() < 920                  # clear of the trim and the buttons
+    said = np.where(without.any(axis=1))[0]
+    assert said.size and said.max() < rows.min()

@@ -1,7 +1,2 @@
-- Finished clips you haven't posted are never cleaned up any more. Before, a clip that sat in Library for a month was deleted and dropped from the to-post list. The month now counts from the day a clip is posted.
-- A posting day can't be filled twice. Changing your posting time, or moving one clip to a different time, used to make that day look free again.
-- Captions no longer bleep names. Hancock, Yoshitatsu and Dick Murdoch were being starred out as swears, along with words like cocky.
-- New final check: if you change a clip's length, opening text, speaker or 2K match after rendering it, Post tells you the video is still the old version.
-- Pasting a link to a video you already have says so, however the link is written (youtu.be, Shorts, with a timestamp). Found interviews leaves those out too.
-- Clips posted in the last three days no longer count as flops when the app learns what works, since their views are still coming in.
-- An edit in Review that fails to save is tried again with your next change, not forgotten.
+- The card with the wrestler's name and the interview sits higher, so TikTok's username and caption no longer cover it. It's also further in from the left, where tall phones were cutting off its edge.
+- Clips you've already rendered keep the old position until you render them again.
