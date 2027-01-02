@@ -62,7 +62,7 @@ def init():
         if "review_hidden" not in cols:
             c.execute("ALTER TABLE interviews ADD COLUMN review_hidden INTEGER DEFAULT 0")
         ccols = {r[1] for r in c.execute("PRAGMA table_info(clips)")}
-        for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover", "uploaded_at", "tiktok_url", "made_with"):
+        for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover", "uploaded_at", "tiktok_url", "made_with", "not_captures"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} TEXT DEFAULT ''")
         for col in ("teaser_start", "teaser_end", "avg_watch"):

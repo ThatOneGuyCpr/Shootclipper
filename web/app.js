@@ -568,6 +568,7 @@ async function selectClip(cid) {
   $("#iHook").value = c.hook || "";
   $("#iHookOn").checked = !!d.hook_shown;
   $("#hookOpts").hidden = true;
+  $("#joinBtn").hidden = !d.part || ["scheduled", "posted"].includes(c.status);
   $("#splitBtn").hidden = !!d.part || ["scheduled", "posted"].includes(c.status);
   $("#iCard").value = c.context_card || "";
   setFraming(c.framing || "face", false);
@@ -919,6 +920,12 @@ function wireReview() {
     queueSave(); await flushSave();
     attempt(() => call("update_clip", R.cid, { show_hook: 1 }), "Opening text set");
   };
+  $("#joinBtn").onclick = async () => {
+    await flushSave();
+    if (!confirm("Put Part 1 and Part 2 back together as one clip? If either part is already rendered, its video is deleted and you render the whole story again.")) return;
+    const id = await attempt(() => call("unsplit_clip", R.cid), "Back to one clip");
+    if (id) { R.d = null; await loadReview(); await selectClip(id); }
+  };
   $("#splitBtn").onclick = async () => {
     await flushSave();
     const ids = await attempt(() => call("split_clip", R.cid));
@@ -1055,7 +1062,7 @@ async function importStats() {
 }
 function wireLibrary() {
   $("#statsBtn").onclick = importStats;
-  document.addEventListener("keydown", e => { if (e.key === "Escape") $("#statsModal").hidden = true; });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { $("#statsModal").hidden = true; $("#wrongModal").hidden = true; } });
   $("#libSeg").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.lib = b.dataset.w; $$("#libSeg button").forEach(x => x.classList.toggle("on", x === b)); loadLibrary(); };
   $("#openReadyBtn").onclick = () => attempt(() => call("open_folder", "ready"));
   const grid = $("#libGrid");
@@ -1114,7 +1121,7 @@ async function loadBin() {
     const ids = g.clips.map(c => c.id).join(",");
     const many = g.clips.length > 1;
     const cap = g.capture_name
-      ? `<div class="bin-cap ok"><span class="dot"></span>Using <b>${esc(g.capture_name)}</b></div>`
+      ? `<div class="bin-cap ok"><span class="dot"></span>Using <b>${esc(g.capture_name)}</b><button class="link" data-b="wrong" title="Take this recording off, or move it to the matchup it really is">Wrong one?</button></div>`
       : `<div class="bin-cap"><span class="dot"></span>No capture yet</div>`;
     const clips = g.clips.map(c => `<li><span class="bin-clip-title" title="${esc(c.title)}">${esc(c.title)}</span><span class="bin-clip-meta">${esc(c.interview)}, ${fmt(c.length)}</span><button class="link" data-b="open" data-id="${c.id}">Review</button><button class="link" data-b="out" data-ids="${c.id}" title="Back to Review, out of the bin">Remove</button></li>`).join("");
     return `<article class="bin-card" data-g="${gi}">
@@ -1137,6 +1144,23 @@ async function loadBin() {
   }).join("") : `<div class="empty">Nothing waiting. When Make clips picks a clip and none of your captures match it, the clip waits here with the matchup to record. You can also send a clip here from Review.</div>`;
   $$("#binList [data-b=render], #binList [data-b=plain], #binList [data-b=attach]").forEach(b => { if (S.busy) b.disabled = true; });
   showRecording(B.rec);
+}
+/** A recording on the wrong matchup: move it to the right one, say who's in it, or just take it off. */
+function wrongRecording(g) {
+  const ids = g.clips.map(c => c.id), box = $("#wrongModal"), close = () => { box.hidden = true; };
+  const others = B.groups.filter(x => x !== g && !x.capture_name);
+  $("#wrongHint").innerHTML = `<b>${esc(g.capture_name)}</b> comes off ${esc(g.matchup)} and won't be matched to ${ids.length === 1 ? "that clip" : "those clips"} again. ${others.length ? "If it's really one of these, pick it and the file is renamed to match:" : "If you say who it really is, the file is renamed to match."}`;
+  $("#wrongList").innerHTML = others.map((x, i) => `<button class="btn" data-i="${i}">${esc(x.matchup)}</button>`).join("");
+  $("#wrongNames").value = "";
+  const go = async (to, names, said) => {
+    const name = await attempt(() => call("bin_unmatch", ids, to, names), said);
+    if (name) { close(); loadBin(); }
+  };
+  $("#wrongList").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { const x = others[+b.dataset.i]; go(x.clips.map(c => c.id), "", `Moved to ${x.matchup}`); } };
+  $("#wrongForm").onsubmit = e => { e.preventDefault(); const t = $("#wrongNames").value.trim(); if (t) go(null, t, "Removed and renamed"); else $("#wrongNames").focus(); };
+  $("#wrongOff").onclick = () => go(null, "", "Removed. The file is still in your 2K folder.");
+  $("#wrongCancel").onclick = close;
+  box.hidden = false;
 }
 /** The running OBS recording: a counter on its matchup, and in the bottom bar on every screen. */
 function showRecording(rec) {
@@ -1225,6 +1249,7 @@ function wireBin() {
     else if (a === "attach") { const n = await attempt(() => call("bin_attach", ids)); if (n) toast(`Attaching ${n}…`); }
     else if (a === "render") attempt(() => call("bin_render", ids, true));
     else if (a === "plain") { if (confirm("Render without 2K footage? The interview fills the whole frame.")) attempt(() => call("bin_render", ids, false)); }
+    else if (a === "wrong") wrongRecording(B.groups[+b.closest("[data-g]").dataset.g]);
     else if (a === "out") { await attempt(() => call("bin_remove", ids), "Back in Review"); loadBin(); }
     else if (a === "copyname") { await copy(b.dataset.name); toast("File name copied"); }
     else if (a === "open") { R.cid = +b.dataset.id; R.d = null; show("review"); await selectClip(+b.dataset.id); }

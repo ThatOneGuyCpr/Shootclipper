@@ -82,9 +82,14 @@ def same_file(a, b):
     return bool(a and b) and Path(a).resolve() == Path(b).resolve()
 
 
+def _among(f, others):
+    """Is this file one of the others (a path, or a list of them)?"""
+    return any(same_file(f, o) for o in ([others] if isinstance(others, (str, Path)) else others or []))
+
+
 def pick(folder, clip, avoid=""):
     """The capture to use, or '' if none (other than `avoid`) has everyone in the clip's matchup."""
-    hits = [f for f in _matches(folder, clip) if not same_file(f, avoid)]
+    hits = [f for f in _matches(folder, clip) if not _among(f, avoid)]
     if not hits:
         return ""
     # Rotate between captures of the same matchup so a repeat doesn't reuse one file.
@@ -97,4 +102,4 @@ def siblings(folder, primary, clip, avoid=""):
     when one capture is too short at the chosen speed."""
     if not primary:
         return []
-    return [str(f) for f in _matches(folder, clip) if not same_file(f, primary) and not same_file(f, avoid)]
+    return [str(f) for f in _matches(folder, clip) if not same_file(f, primary) and not _among(f, avoid)]

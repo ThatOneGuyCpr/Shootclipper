@@ -745,6 +745,21 @@ class Api:
         return list(ids)
 
     @exposed
+    def unsplit_clip(self, cid):
+        """Part 1 and Part 2 back into one clip. Videos already rendered for the parts are deleted."""
+        cid, stale = parts.join(db.get_clip(int(cid)))
+        for c in stale:
+            p = Path(c["output_path"])
+            for f in (p, p.with_suffix(".txt"), p.with_suffix(".cover.jpg")):
+                try:
+                    f.unlink(missing_ok=True)
+                except OSError as e:
+                    self._log(f"   couldn't delete {f.name} ({e.strerror}); you can delete it yourself")
+        self._log(f"Put “{db.get_clip(cid)['title']}” back together as one clip")
+        self._bump()
+        return cid
+
+    @exposed
     def part_matches(self, cid, each):
         """One 2K match across both parts, or a match each. Returns the parts to render again."""
         stale = parts.set_matches(self._cfg, db.get_clip(int(cid)), bool(each))
@@ -840,6 +855,17 @@ class Api:
         label = twokbin.set_matchup(ids, text)
         self._bump()
         return label
+
+    @exposed
+    def bin_unmatch(self, ids, to_ids=None, names=""):
+        """Take a recording off a matchup, and optionally say which one it really is."""
+        with self._lock:
+            if self._busy:
+                raise RuntimeError(f"{self._label} is still running, and it may be using that recording. Try again when it's done.")
+        old, new = twokbin.unmatch(self._cfg, ids, to_ids, names or "")
+        self._log(f"Took {old} off its clips" + (f" and renamed it {new}" if new != old else ""))
+        self._bump()
+        return new
 
     @exposed
     def bin_attach(self, ids):

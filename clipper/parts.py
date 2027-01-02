@@ -8,6 +8,8 @@ Their 2K footage works one of two ways (own_match, the same on both parts):
      lands at the end of Part 2. Both use the same capture.
   1  a match each: every part has its own capture and its own finish, never the other's.
 """
+import json
+import re
 from pathlib import Path
 
 from . import db, gameplay, render, transcribe
@@ -68,6 +70,32 @@ def split(cfg, clip, data, near=None):
     return clip["id"], second
 
 
+def join(clip):
+    """Undo a split: Part 1 becomes the whole story again and Part 2 goes. Works from either part,
+    and if Part 2 was rejected meanwhile its stretch still comes back. Returns (the clip's id, the
+    rendered parts whose videos are now out of date)."""
+    if not clip.get("part"):
+        raise ValueError("This clip isn't split.")
+    both = sorted((c for c in db.list_clips(clip["interview_id"]) if c.get("part_group") == clip["part_group"] and c.get("part")),
+                  key=lambda c: c["part"])
+    for c in both:
+        if c["status"] in ("scheduled", "posted"):
+            raise ValueError(f"Part {c['part']} is already {c['status']}." + (
+                " Take it off the schedule in Post first." if c["status"] == "scheduled" else " The two can't be joined any more."))
+    keep, drop = both[0], both[1:]
+    tag = f" *\\(Part {keep['part']}\\)$"
+    caption = re.sub(rf"^Part {keep['part']}(: *|$)", "", (keep.get("caption") or "").strip())
+    waiting = [c["status"] for c in both if c["status"] in WAITING]
+    status = "suggested" if len(waiting) < len(both) else keep["status"]
+    db.update_clip(keep["id"], start=min(c["start"] for c in both), end=max(c["end"] for c in both),
+                   title=re.sub(tag, "", keep["title"]), caption=caption, status=status, part=0, part_group=0, own_match=0,
+                   gameplay=next((c["gameplay"] for c in both if c.get("gameplay")), ""),
+                   output_path="", made_with="")
+    for c in drop:
+        db.delete_clip(c["id"])
+    return keep["id"], [c for c in both if c.get("output_path")]
+
+
 def partner(clip):
     if not clip.get("part"):
         return None
@@ -102,20 +130,41 @@ def off_limits(cfg, clip):
     return gameplay.pick(cfg.get("gameplay_dir", ""), other) if clip["part"] == 2 else ""
 
 
+def refused(clip):
+    """Captures you took off this clip: they aren't matched to it again by name."""
+    try:
+        got = json.loads(clip.get("not_captures") or "[]")
+    except ValueError:
+        return []
+    return [str(p) for p in got] if isinstance(got, list) else []
+
+
+def avoid(cfg, clip):
+    """Every capture this clip shouldn't get on its own."""
+    return [p for p in [off_limits(cfg, clip), *refused(clip)] if p]
+
+
 def pick(cfg, clip):
     """gameplay.pick for any clip, keeping a story's two parts on one match or on two."""
     folder = cfg.get("gameplay_dir", "")
     other = partner(clip)
     if other and not clip.get("own_match"):
-        if _exists(other.get("gameplay")):
+        no = refused(clip)
+        if _exists(other.get("gameplay")) and not any(gameplay.same_file(other["gameplay"], p) for p in no):
             return other["gameplay"]
-        return gameplay.pick(folder, dict(clip, id=clip["part_group"]))      # the same choice for both
-    return gameplay.pick(folder, clip, avoid=off_limits(cfg, clip))
+        return gameplay.pick(folder, dict(clip, id=clip["part_group"]), avoid=no)      # the same choice for both
+    return gameplay.pick(folder, clip, avoid=avoid(cfg, clip))
 
 
 def update(clip_id, **fields):
     """Set a clip's capture or matchup. Parts that share a match change together. If the other one
-    is already rendered with a different capture, they no longer share: it's a match each."""
+    is already rendered with a different capture, they no longer share: it's a match each.
+    Choosing a capture you'd taken off the clip before puts it back in the running."""
+    if fields.get("gameplay") and "not_captures" not in fields:
+        was = refused(db.get_clip(clip_id))
+        left = [p for p in was if not gameplay.same_file(p, fields["gameplay"])]
+        if left != was:
+            fields["not_captures"] = json.dumps(left)
     db.update_clip(clip_id, **fields)
     clip = db.get_clip(clip_id)
     other = partner(clip)

@@ -6,6 +6,7 @@ The bin groups clips by matchup, so you see "Hulk Hogan vs Jesse Ventura" once w
 every clip that needs it. Recording that match and attaching it (or just saving it in
 your 2K folder under a matching name) lets the clips render.
 """
+import json
 import os
 import re
 import shutil
@@ -119,11 +120,16 @@ def take_out(clip_ids):
         db.update_clip(int(cid), status="suggested", gameplay="")
 
 
-def set_matchup(clip_ids, text):
-    """Change who the match should be between ("Hogan vs Ventura", or one name)."""
+def _who(text):
     who = [p.strip() for p in re.split(r"\s+(?:vs\.?|v\.?|versus|and|&)\s+|,", text or "", flags=re.I) if p.strip()]
     if not who:
         raise ValueError("Type the matchup, like “Hulk Hogan vs Jesse Ventura”.")
+    return who
+
+
+def set_matchup(clip_ids, text):
+    """Change who the match should be between ("Hogan vs Ventura", or one name)."""
+    who = _who(text)
     for cid in clip_ids:
         parts.update(int(cid), gameplay_hint=", ".join(who[:2]), gameplay="", gameplay_pinned=0)
     return " vs ".join(who[:2]) if len(who) > 1 else f"{who[0]} vs anyone"
@@ -163,6 +169,73 @@ def attach(cfg, clip_ids, path, log=None):
         db.update_clip(int(cid), framing="split")
         parts.update(int(cid), gameplay=str(use))
     return str(use)
+
+
+def _free_name(folder, label, suffix, but=None):
+    """A path in the folder named after the matchup, numbered if that's taken."""
+    stem, n = Path(file_name(label)).stem, 2
+    dst = Path(folder) / f"{stem}{suffix}"
+    while dst.exists() and not gameplay.same_file(dst, but):
+        dst = Path(folder) / f"{stem} {n}{suffix}"
+        n += 1
+    return dst
+
+
+def _renamed(old, new):
+    """Point finished clips (and ones where you chose the file) at a capture's new name, without
+    making them look changed."""
+    for c in db.list_clips():
+        fields = {}
+        if gameplay.same_file(c.get("gameplay"), old):
+            # Matched by the old, wrong name and not rendered yet: it needs a fresh match.
+            by_name = c["status"] in parts.WAITING and not c.get("gameplay_pinned")
+            fields["gameplay"] = "" if by_name else str(new)
+        try:
+            made = json.loads(c.get("made_with") or "{}")
+        except ValueError:
+            made = {}
+        if fields and made.get("2K match") == Path(old).name:
+            fields["made_with"] = json.dumps({**made, "2K match": Path(new).name})
+        if fields:
+            db.update_clip(c["id"], **fields)
+
+
+def unmatch(cfg, clip_ids, to_ids=None, names_text=""):
+    """Take the wrong recording off these clips, for good: it isn't matched to them by name again.
+    If you say what it really is (another matchup's clips, or who's in it), the file in your 2K
+    folder is renamed to suit, so it's found for that matchup and not this one.
+    Returns (the old file name, the new one)."""
+    clip_ids = [int(i) for i in clip_ids]
+    path = next((p for p in (capture_for(cfg, db.get_clip(i)) for i in clip_ids) if p), "")
+    if not path:
+        raise ValueError("There's no recording on this matchup.")
+    old = new = Path(path)
+    to = [int(i) for i in to_ids or [] if (db.get_clip(int(i)) or {}).get("status") == STATUS and int(i) not in clip_ids]
+    if to_ids and not to:
+        raise ValueError("Those clips aren't in the 2K bin any more.")
+    label = ""
+    if to:
+        label = matchup(db.get_clip(to[0]))
+    elif names_text.strip():
+        who = _who(names_text)
+        label = " vs ".join(who[:2])
+    folder = cfg.get("gameplay_dir") or ""
+    inside = bool(folder) and Path(folder).is_dir() and Path(folder).resolve() in old.resolve().parents
+    if label and inside:
+        dst = _free_name(folder, label, old.suffix, but=old)
+        if dst != old:
+            try:
+                old.rename(dst)
+            except OSError as e:
+                raise RuntimeError(f"Couldn't rename {old.name}. Is it open in another app? ({e.strerror})") from e
+            new = dst
+            _renamed(old, new)
+    for cid in clip_ids:
+        no = [p for p in parts.refused(db.get_clip(cid)) if not gameplay.same_file(p, new)]
+        parts.update(cid, gameplay="", gameplay_pinned=0, not_captures=json.dumps([*no, str(new)]))
+    for cid in to:
+        parts.update(cid, gameplay=str(new))
+    return old.name, new.name
 
 
 def ready(cfg):

@@ -1,3 +1,2 @@
-- Search: press Ctrl+F, or Search on the left, and type a name like CM Punk. You get your own clips that feature him, moments in interviews you've downloaded that aren't clips yet, and interviews on YouTube.
-- Make clips on a YouTube result only makes clips about what you searched for. Find clips does the same in an interview you already have, and adds them to Review beside the ones there.
-- Found interviews now leaves out videos posted jointly with WWE or AEW ("Games With Names and WWE"). Those slipped past the blocked channels list.
+- Unsplit: in Review, a two-part story has an Unsplit button that puts it back together as one clip. Works until either part is scheduled.
+- Wrong recording in the 2K bin: press "Wrong one?" beside the file name. Move it to the matchup it really is, type who's in it, or just remove it. The file is renamed to suit, and it won't be matched to those clips again.

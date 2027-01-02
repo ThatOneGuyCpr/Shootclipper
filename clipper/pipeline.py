@@ -336,7 +336,7 @@ def render_clip(cfg, clip_id, log):
             clip = db.get_clip(clip_id)
     if clip["framing"] == "split" and clip.get("gameplay"):
         clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"],
-                                                   clip, parts.off_limits(cfg, clip))
+                                                   clip, parts.avoid(cfg, clip))
     clip["gameplay_after"] = parts.seconds_after(clip)
     if clip.get("part") and not parts.partner(clip):
         clip["part"] = 0                 # the other part was rejected: no "Part 1" label on its own
@@ -397,7 +397,7 @@ def preview_clip(cfg, clip_id, log):
         clip["gameplay"] = match_gameplay(cfg, clip)
     if clip["framing"] == "split" and clip.get("gameplay"):
         clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"], clip,
-                                                   parts.off_limits(cfg, clip))
+                                                   parts.avoid(cfg, clip))
     clip["gameplay_after"] = parts.seconds_after(clip)
     if clip.get("part") and not parts.partner(clip):
         clip["part"] = 0                 # the other part was rejected: no "Part 1" label on its own

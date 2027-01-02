@@ -606,3 +606,11 @@ kbd + kbd { margin-left: 0; }
 #searchOut .found { border-top: 1px solid var(--line-soft); }
 #searchOut .found.quiet { opacity: .6; }
 .search-more { padding: 8px 16px; border-top: 1px solid var(--line-soft); }
+
+/* Wrong recording */
+.bin-cap .link { margin-left: 4px; }
+.wrong-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; margin: 4px 0 10px; }
+.wrong-list:empty { display: none; }
+.wrong-list .btn { justify-content: flex-start; text-align: left; }
+.wrong-else { display: flex; gap: 8px; margin-bottom: 14px; }
+.wrong-else input { flex: 1; min-width: 0; }

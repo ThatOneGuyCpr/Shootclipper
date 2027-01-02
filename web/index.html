@@ -192,6 +192,7 @@
               <button class="btn primary" id="renderBtn">Render clip</button>
               <button class="btn" id="previewBtn" title="Renders just the first 10 seconds at low quality, to check captions and framing">Quick preview</button>
               <button class="btn" id="splitBtn" title="Post this story as Part 1 and Part 2, split at a pause near the middle">Split in two</button>
+              <button class="btn" id="joinBtn" hidden title="Put Part 1 and Part 2 back together as one clip">Unsplit</button>
               <button class="btn" id="toBinBtn" title="Wait for a 2K capture before rendering">Send to 2K bin</button>
               <button class="btn" id="approveBtn">Approve</button>
               <button class="btn danger" id="rejectBtn">Reject</button>
@@ -260,6 +261,15 @@
     <p class="hint" id="modalHint"></p>
     <textarea id="modalText" rows="12"></textarea>
     <div class="modal-actions"><button class="btn" id="modalCancel">Cancel</button><button class="btn primary" id="modalOk">OK</button></div>
+  </div>
+</div>
+<div class="modal" id="wrongModal" hidden>
+  <div class="modal-card" role="dialog" aria-labelledby="wrongTitle">
+    <h3 id="wrongTitle">Wrong recording?</h3>
+    <p class="hint" id="wrongHint"></p>
+    <div class="wrong-list" id="wrongList"></div>
+    <form class="wrong-else" id="wrongForm"><input id="wrongNames" aria-label="Who is in the match" placeholder="Someone else: Shawn Michaels vs Bret Hart"><button class="btn">Rename it</button></form>
+    <div class="modal-actions"><button class="btn" id="wrongCancel">Cancel</button><button class="btn danger" id="wrongOff">Just remove it</button></div>
   </div>
 </div>
 <div class="modal" id="statsModal" hidden>
