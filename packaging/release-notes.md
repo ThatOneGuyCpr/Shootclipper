@@ -1,2 +1,3 @@
-- Unsplit: in Review, a two-part story has an Unsplit button that puts it back together as one clip. Works until either part is scheduled.
-- Wrong recording in the 2K bin: press "Wrong one?" beside the file name. Move it to the matchup it really is, type who's in it, or just remove it. The file is renamed to suit, and it won't be matched to those clips again.
+- Recordings made from the 2K bin are named after the matchup, even when OBS saves straight into your 2K folder under its own date name.
+- A recording you make or attach from the bin is no longer called the wrong match because of its file name. Clips already marked that way are cleared the first time this version opens.
+- Redo last gives a bad take its old OBS name back, so it isn't matched again.

@@ -277,7 +277,7 @@ def choose_layout(cfg, clip, iv, data, log):
             return "face"
     game = match_gameplay(cfg, clip) if cfg.get("gameplay_dir") else ""
     if game:
-        db.update_clip(clip["id"], framing="split", gameplay=game)
+        db.update_clip(clip["id"], framing="split", gameplay=game, gameplay_pinned=0)
         return "split"
     if cfg.get("no_2k_match", "bin") == "bin":
         return "bin"
@@ -332,7 +332,7 @@ def render_clip(cfg, clip_id, log):
     if clip["framing"] == "split" and not (clip.get("gameplay") and Path(clip["gameplay"]).exists()):
         game = match_gameplay(cfg, clip)
         if game:
-            db.update_clip(clip_id, gameplay=game)
+            db.update_clip(clip_id, gameplay=game, gameplay_pinned=0)
             clip = db.get_clip(clip_id)
     if clip["framing"] == "split" and clip.get("gameplay"):
         clip["gameplay_extra"] = gameplay.siblings(cfg.get("gameplay_dir", ""), clip["gameplay"],

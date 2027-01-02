@@ -76,6 +76,10 @@ class Api:
         self._session = obs.Session()
         self._badges = None
         self._log("Shoot Clipper started")
+        if not self._cfg.get("recordings_trusted"):
+            twokbin.trust_recordings(self._cfg)
+            self._cfg["recordings_trusted"] = True
+            config.save(self._cfg)
         if not util.have("ffmpeg") or not util.have("ffprobe"):
             self._log("⚠ ffmpeg wasn't found. Install it (winget install Gyan.FFmpeg) and restart.")
         if self._cfg.get("analysis_mode") == "api" and not config.get_api_key():
@@ -941,10 +945,16 @@ class Api:
         for c in group["clips"]:
             now = db.get_clip(c["id"])
             if now and saved and now["gameplay"] == saved:
-                parts.update(c["id"], gameplay="")
-        if saved and Path(saved).exists() and Path(original).exists() \
-                and Path(saved).resolve() != Path(original).resolve():
-            Path(saved).unlink()
+                parts.update(c["id"], gameplay="", gameplay_pinned=0)
+        if saved and Path(saved).exists() and not gameplay.same_file(saved, original):
+            try:
+                if Path(original).exists():
+                    Path(saved).unlink()
+                else:                                # it was renamed where it was: give it OBS's name back
+                    Path(saved).rename(original)
+            except OSError:
+                self._log(f"   {Path(saved).name} is open in another app, so the bad take is still in your 2K folder. "
+                          "Delete it, or it'll be matched again.")
         self._log(f"Recording {group['matchup']} again")
         self._bump()
 
@@ -965,6 +975,7 @@ class Api:
 
     def _attach_recording(self, ids, matchup, path, seconds):
         """Give a finished recording to its clips. Returns the file they use, or "" if they've gone."""
+        path = twokbin.name_recording(self._cfg, matchup, path, self._log)
         still = [i for i in ids if (db.get_clip(i) or {}).get("status") == twokbin.STATUS]
         if not still:
             self._log(f"Recorded {matchup}, but its clips left the 2K bin meanwhile. The file is {path}")

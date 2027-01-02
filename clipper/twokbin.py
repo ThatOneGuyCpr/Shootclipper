@@ -10,9 +10,10 @@ import json
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 
-from . import db, gameplay, parts
+from . import applog, db, gameplay, parts
 
 STATUS = "needs_2k"
 
@@ -93,9 +94,10 @@ def groups(cfg):
             if capture:
                 break
         if capture:      # one capture serves the whole matchup
+            chosen = int(any(c.get("gameplay_pinned") and c.get("gameplay") == capture for c in g["clips"]))
             for c in g["clips"]:
                 if c.get("gameplay") != capture:
-                    db.update_clip(c["id"], gameplay=capture)
+                    db.update_clip(c["id"], gameplay=capture, gameplay_pinned=chosen)
         longest = max(c["end"] - c["start"] + parts.seconds_after(c) for c in g["clips"])
         result.append({
             "matchup": g["matchup"], "names": g["names"], "file_name": _new_name(cfg, g), "note": _note(g),
@@ -117,7 +119,7 @@ def add(clip_ids):
 def take_out(clip_ids):
     """Back to Review as an ordinary suggestion."""
     for cid in clip_ids:
-        db.update_clip(int(cid), status="suggested", gameplay="")
+        db.update_clip(int(cid), status="suggested", gameplay="", gameplay_pinned=0)
 
 
 def _who(text):
@@ -138,6 +140,7 @@ def set_matchup(clip_ids, text):
 def attach(cfg, clip_ids, path, log=None):
     """Use this capture for these clips. A file from outside your 2K folder is copied in,
     named after the matchup, so future clips with the same matchup find it on their own.
+    You said this is their match, so its name is never held against it.
     Returns the path the clips now use."""
     src = Path(path)
     if not src.is_file():
@@ -167,8 +170,69 @@ def attach(cfg, clip_ids, path, log=None):
             use = dst
     for cid in clip_ids:
         db.update_clip(int(cid), framing="split")
-        parts.update(int(cid), gameplay=str(use))
+        parts.update(int(cid), gameplay=str(use), gameplay_pinned=1)
     return str(use)
+
+
+REMUX_WAIT = 1.5        # seconds OBS gets to start its own .mp4 copy, if it's set to make one
+
+
+def _rename(src, folder, label, limit):
+    """Rename src after the matchup, waiting for whatever still has it open. None if it can't be."""
+    end = time.monotonic() + limit
+    while True:
+        dst = _free_name(folder, label, src.suffix.lower(), but=src)
+        try:
+            if dst != src:
+                src.rename(dst)
+            return dst
+        except OSError:
+            if time.monotonic() > end:
+                return None
+            time.sleep(0.5)
+
+
+def name_recording(cfg, label, path, log=None):
+    """OBS names its files by date. One saved straight into your 2K folder gets the matchup's name
+    instead. (From any other folder, attach() makes a named copy and OBS's file is left alone.)
+    Returns the path to use."""
+    src, folder = Path(path), cfg.get("gameplay_dir") or ""
+    if not src.is_file() or (folder and Path(folder).is_dir()
+                             and Path(folder).resolve() not in src.resolve().parents):
+        return str(src)
+    limit = 10
+    if src.suffix.lower() != ".mp4":
+        time.sleep(REMUX_WAIT)
+        copy = src.with_suffix(".mp4")          # "Automatically remux to mp4" is on: use the finished copy
+        if copy.exists():
+            done = _rename(copy, src.parent, label, 180)
+            if done:
+                return str(done)
+    done = _rename(src, src.parent, label, limit)
+    if not done and log:
+        log(f"   {src.name} is open in another app, so it keeps that name. It's still used for {label}.")
+    return str(done or src)
+
+
+def trust_recordings(cfg):
+    """Recordings made or attached from the bin before they were named after the matchup were later
+    called the wrong match, because of OBS's date names. The log says which ones they were."""
+    made, put = set(), set()
+    for f in (applog.path().with_suffix(".log.1"), applog.path()):
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        made |= set(re.findall(r"✓ Recorded (.+) \([\d:.]+\) and attached (.+)$", text, re.M))
+        put |= set(re.findall(r"✓ Attached (.+) to \d+ clips?$", text, re.M))
+    n = 0
+    for c in db.list_clips():
+        name = Path(c.get("gameplay") or "").name
+        if name and not c.get("gameplay_pinned") and ((matchup(c), name) in made or name in put) \
+                and not gameplay.fits(cfg.get("gameplay_dir") or "", c, c["gameplay"]):
+            db.update_clip(c["id"], gameplay_pinned=1)
+            n += 1
+    return n
 
 
 def _free_name(folder, label, suffix, but=None):
@@ -181,14 +245,16 @@ def _free_name(folder, label, suffix, but=None):
     return dst
 
 
-def _renamed(old, new):
+def _renamed(old, new, wrong_for):
     """Point finished clips (and ones where you chose the file) at a capture's new name, without
-    making them look changed."""
+    making them look changed. Clips with the matchup it turned out not to be lose its blessing."""
     for c in db.list_clips():
         fields = {}
         if gameplay.same_file(c.get("gameplay"), old):
             # Matched by the old, wrong name and not rendered yet: it needs a fresh match.
-            by_name = c["status"] in parts.WAITING and not c.get("gameplay_pinned")
+            if set(names(c)) == wrong_for:
+                fields["gameplay_pinned"] = 0
+            by_name = c["status"] in parts.WAITING and not fields.get("gameplay_pinned", c.get("gameplay_pinned"))
             fields["gameplay"] = "" if by_name else str(new)
         try:
             made = json.loads(c.get("made_with") or "{}")
@@ -229,12 +295,12 @@ def unmatch(cfg, clip_ids, to_ids=None, names_text=""):
             except OSError as e:
                 raise RuntimeError(f"Couldn't rename {old.name}. Is it open in another app? ({e.strerror})") from e
             new = dst
-            _renamed(old, new)
+            _renamed(old, new, set(names(db.get_clip(clip_ids[0]))))
     for cid in clip_ids:
         no = [p for p in parts.refused(db.get_clip(cid)) if not gameplay.same_file(p, new)]
         parts.update(cid, gameplay="", gameplay_pinned=0, not_captures=json.dumps([*no, str(new)]))
     for cid in to:
-        parts.update(cid, gameplay=str(new))
+        parts.update(cid, gameplay=str(new), gameplay_pinned=1)
     return old.name, new.name
 
 
