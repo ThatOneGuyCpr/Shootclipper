@@ -125,3 +125,55 @@ def test_the_real_downloader_waits_out_a_held_link(tmp_path):
         jobs.reset()
     assert time.time() - start < 5
     web.shutdown()
+
+
+def test_a_different_failure_on_one_route_doesnt_end_the_search(cfg, tries, log, monkeypatch, tmp_path):
+    cookies = tmp_path / "c.txt"
+    cookies.write_text("x")
+    cfg.update(youtube_signin="file", youtube_cookies_file=str(cookies))
+    seen = []
+
+    def fake(interview, log, extra=None, wait=0, tried=None):
+        seen.append(extra)
+        if extra == ingest.VISION:
+            raise RuntimeError("ERROR: [youtube] x: Requested format is not available")
+        if extra == {"cookiefile": str(cookies)} and len(seen) > 4:
+            return "source.mp4", "ok"
+        raise RuntimeError(REFUSED if extra is None else "ERROR: Requested format is not available")
+    monkeypatch.setattr(ingest, "_download", fake)
+    with pytest.raises(RuntimeError, match="VPN|refused"):
+        ingest.download(YT, log, cfg)
+    assert seen == [None, ingest.VISION, ingest.TV, {"cookiefile": str(cookies)}]
+
+
+def test_a_leftover_half_is_never_taken_for_the_video(tmp_path, monkeypatch, log):
+    (tmp_path / "source.f137.mp4").write_bytes(b"picture only")
+    from contextlib import contextmanager
+
+    class Fake:
+        class postprocessor:
+            PostProcessor = object
+
+        class YoutubeDL:
+            def __init__(self, opts):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def add_post_processor(self, *a, **k):
+                pass
+
+            def extract_info(self, url, download):
+                (tmp_path / "source.mp4").write_bytes(b"whole")
+                return {"title": "YouShoot"}
+
+    @contextmanager
+    def session():
+        yield Fake
+    monkeypatch.setattr(ytdlp, "session", session)
+    path, _ = ingest._download({"url": YT["url"], "workdir": str(tmp_path)}, log)
+    assert path.name == "source.mp4" and not (tmp_path / "source.f137.mp4").exists()

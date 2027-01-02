@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-from . import blocklist, config, db, jobs, llm, models, screen, util, ytdlp
+from . import blocklist, config, db, ingest, jobs, llm, models, screen, util, ytdlp
 
 WEB_SEARCH_TOOL = {"type": "web_search_20260318", "name": "web_search", "max_uses": 5,
                    "response_inclusion": "excluded"}
@@ -246,7 +246,7 @@ def discover(cfg, news, log):
     """Stages 2 and 3. Returns ranked picks and saves them to picks.json."""
     rules = blocklist.load()
     preferred = _load_list("channels.txt")
-    done = {i["url"] for i in db.list_interviews() if i.get("url")} | dismissed()
+    done = {ingest.video_key(u) for u in {i["url"] for i in db.list_interviews() if i.get("url")} | dismissed()}
     seen = set()
     lanes = {"news": [], "old": []}
     topics = sorted(news.get("topics", []), key=lambda t: -t.get("urgency", 0))[:6]
@@ -260,7 +260,7 @@ def discover(cfg, news, log):
             try:
                 jobs.check()
                 for c in youtube_search(q, n):
-                    if c["url"] in seen or c["url"] in done:
+                    if c["url"] in seen or ingest.video_key(c["url"]) in done:
                         continue
                     if blocklist.reason(c["channel"], c["title"], rules):
                         continue
@@ -308,7 +308,7 @@ def discover(cfg, news, log):
     picks = mix(picks, share)
     # Keep earlier finds you haven't used or turned down; new ones go first.
     fresh = {p["url"] for p in picks}
-    keep = [p for p in load_picks(cfg) if p["url"] not in fresh and p["url"] not in done]
+    keep = [p for p in load_picks(cfg) if p["url"] not in fresh and ingest.video_key(p["url"]) not in done]
     util.write_json(Path(cfg["workspace"]) / "picks.json", (picks + keep)[:24], indent=2)
     return picks
 

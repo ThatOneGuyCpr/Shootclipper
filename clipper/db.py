@@ -54,7 +54,7 @@ def init():
         c.executescript(SCHEMA)
         # light migrations for older databases
         cols = {r[1] for r in c.execute("PRAGMA table_info(interviews)")}
-        for col in ("pick_reason", "topic", "source_label", "era"):
+        for col in ("pick_reason", "topic", "source_label", "era", "focus"):
             if col not in cols:
                 c.execute(f"ALTER TABLE interviews ADD COLUMN {col} TEXT DEFAULT ''")
         if "attempts" not in cols:
@@ -62,10 +62,10 @@ def init():
         if "review_hidden" not in cols:
             c.execute("ALTER TABLE interviews ADD COLUMN review_hidden INTEGER DEFAULT 0")
         ccols = {r[1] for r in c.execute("PRAGMA table_info(clips)")}
-        for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover", "uploaded_at"):
+        for col in ("gameplay", "gameplay_hint", "speaker", "scheduled_at", "cover", "uploaded_at", "tiktok_url", "made_with"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} TEXT DEFAULT ''")
-        for col in ("teaser_start", "teaser_end"):
+        for col in ("teaser_start", "teaser_end", "avg_watch"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE clips ADD COLUMN {col} REAL DEFAULT 0")
         for col in ("reminded", "proofed", "repeat_of", "gameplay_pinned", "part", "part_group", "show_hook", "own_match"):
@@ -206,12 +206,17 @@ def usage_since(t):
 
 
 def performance():
-    """Posted clips with logged views, newest first, for learning what works."""
+    """Posted clips with logged views, newest first, for learning what works. Clips from the last
+    three days are left out: their views are still coming in, so they'd pass for flops."""
+    settled = time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() - 3 * 86400))
     return _rows("SELECT c.title, c.speaker, c.framing, c.views, c.hook, c.rating, c.start, c.end, "
-                 "c.posted_at, i.source_label FROM clips c JOIN interviews i ON i.id = c.interview_id "
-                 "WHERE c.status = 'posted' AND c.views > 0 ORDER BY c.posted_at DESC LIMIT 200")
+                 "c.posted_at, c.avg_watch, i.source_label FROM clips c JOIN interviews i ON i.id = c.interview_id "
+                 "WHERE c.status = 'posted' AND c.views > 0 AND (c.posted_at = '' OR c.posted_at < ?) "
+                 "ORDER BY c.posted_at DESC LIMIT 200", (settled,))
 
 
-def taken_slots():
-    return {r["scheduled_for"] for r in _rows(
-        "SELECT scheduled_for FROM clips WHERE scheduled_for != ''")}
+def taken_days():
+    """Dates (YYYY-MM-DD) that already have a clip going out, whatever the time."""
+    return {(r["scheduled_at"] or r["posted_at"])[:10] for r in _rows(
+        "SELECT scheduled_at, posted_at FROM clips WHERE status IN ('scheduled', 'posted')")
+        if r["scheduled_at"] or r["posted_at"]}

@@ -50,7 +50,7 @@ def test_unfinished_and_recent_interviews_are_left_alone(cfg, log):
     assert (wd_queue / "source.mp4").exists() and (wd_new / "source.mp4").exists()
 
 
-def test_old_clips_go_except_scheduled_ones(cfg, log):
+def test_only_posted_clips_are_cleaned_up(cfg, log):
     iid, _ = interview(cfg, "clips")
     db.add_clips(iid, [{"title": t, "start": 0, "end": 60} for t in ("rendered", "posted", "scheduled")])
     ready = pipeline.ready_dir(cfg)
@@ -61,9 +61,22 @@ def test_old_clips_go_except_scheduled_ones(cfg, log):
     cfg["cleanup_downloads_days"] = 0
     cleanup.run(cfg, log)
     by = {c["title"]: c for c in db.list_clips()} | {c["title"]: db.get_clip(c["id"]) for c in db.list_clips(iid)}
-    assert not (ready / "rendered.mp4").exists() and not (ready / "rendered.txt").exists()
+    assert (ready / "rendered.mp4").exists() and by["rendered"]["status"] == "rendered"      # not posted yet
+    assert not (ready / "posted.mp4").exists() and not (ready / "posted.txt").exists()
     assert (ready / "scheduled.mp4").exists() and by["scheduled"]["status"] == "scheduled"
     assert by["posted"]["status"] == "posted" and by["posted"]["views"] == 1234 and by["posted"]["output_path"] == ""
+
+
+def test_the_clock_starts_when_a_clip_is_posted(cfg, log):
+    """An old render that only went out yesterday keeps its video for now."""
+    iid, _ = interview(cfg, "clips")
+    cid = db.add_clips(iid, [{"title": "late", "start": 0, "end": 60}])[0]
+    f = aged(pipeline.ready_dir(cfg) / "late.mp4")
+    yesterday = time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() - 86400))
+    db.update_clip(cid, status="posted", output_path=str(f), posted_at=yesterday)
+    cfg["cleanup_downloads_days"] = 0
+    cleanup.run(cfg, log)
+    assert f.exists()
 
 
 def test_never_means_never(cfg, log):

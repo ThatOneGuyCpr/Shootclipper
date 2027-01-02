@@ -231,6 +231,234 @@ def connect():
         raise
 
 
+# ── a recording session ─────────────────────────────────────────────────────
+
+FALSE_START = 20        # seconds: anything shorter was a slip, not a match
+
+
+class Session:
+    """Works through the 2K bin one match after another.
+
+    It keeps listening to OBS the whole time, so it doesn't matter how each recording starts or
+    stops. Set a start/stop hotkey in OBS and you can do every match without leaving the game:
+    each finished file goes to the matchup that's up, and the next one comes up.
+
+    The app supplies: following(skip) -> the next matchup (or None), as {"matchup", "need_seconds",
+    "note", "clips"} where skip holds clip ids already dealt with; save(group, path, seconds) ->
+    the file the clips now use; undo(group, saved, original); and say(title, text), a notification."""
+
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.on = False
+        self.reset()
+
+    def reset(self):
+        self.current, self.after, self.left = None, None, 0
+        self.began = None               # when the running recording started
+        self.done = []                  # [{"group", "seconds", "path", "saved", "error"}]
+        self.skip = set()
+        self.todo = []                  # button presses for the listening thread
+        self.note, self.wrong, self.over = "", False, False
+        self.saving = []
+
+    def status(self):
+        with self.lock:
+            if not self.on and not self.over:
+                return None
+            def brief(g):
+                return g and {"matchup": g["matchup"], "need": g["need_seconds"], "note": g.get("note") or "",
+                              "clips": [c["title"] for c in g["clips"]], "ids": [c["id"] for c in g["clips"]]}
+            return {"on": self.on, "over": self.over, "current": brief(self.current), "next": brief(self.after),
+                    "left": self.left, "recording": int(time.time() - self.began) if self.began else None,
+                    "done": [{"matchup": d["group"]["matchup"], "seconds": int(d["seconds"]), "error": d["error"],
+                              "short": d["seconds"] < d["group"]["need_seconds"]} for d in self.done],
+                    "note": self.note, "wrong": self.wrong, "saving": any(t.is_alive() for t in self.saving)}
+
+    def start(self, following, save, undo, say):
+        with self.lock:
+            if self.on:
+                raise ObsError("A recording session is already running.")
+            self.reset()
+            self.following, self.save, self.undo, self.say = following, save, undo, say
+            self._advance()
+            if not self.current:
+                raise ObsError("Every matchup in the 2K bin already has a capture.")
+            conn = connect()
+            try:
+                if conn.ask("GetRecordStatus").get("outputActive"):
+                    raise ObsError("OBS is already recording something. Stop it in OBS, then start the session.")
+            except ObsError:
+                conn.close()
+                raise
+            self.on = True
+            self.note = "Press Record here, or your OBS hotkey, when the match starts."
+        threading.Thread(target=self._listen, args=(conn,), daemon=True).start()
+
+    def press(self, what):
+        """"record", "stop", "skip", "redo", "end" or "close"."""
+        with self.lock:
+            if what == "close":
+                if not self.on:
+                    self.over = False
+                return
+            if not self.on:
+                raise ObsError("The recording session has ended.")
+            if what == "record" and self.began:
+                raise ObsError("OBS is already recording.")
+            if what == "stop" and not self.began:
+                raise ObsError("Nothing is recording.")
+            if what in ("skip", "redo") and self.began:
+                raise ObsError("Stop the recording first.")
+            if what == "redo" and not self.done:
+                raise ObsError("There's no recording to redo yet.")
+            if what not in ("record", "stop", "skip", "redo", "end"):
+                raise ValueError(f"Unknown button {what!r}")
+            self.todo.append(what)
+
+    def _ids(self, g):
+        return {c["id"] for c in g["clips"]}
+
+    def _still_needed(self, group):
+        seen = set(self.skip)
+        while g := self.following(seen):
+            if self._ids(g) & self._ids(group):
+                return True
+            seen |= self._ids(g)
+        return False
+
+    def _advance(self, first=None):
+        self.current = first or self.following(self.skip)
+        self.after, self.left = None, 0
+        if self.current:
+            seen = self.skip | self._ids(self.current)
+            self.after = self.following(seen)
+            g = self.after
+            while g:
+                self.left += 1
+                seen = seen | self._ids(g)
+                g = self.following(seen)
+
+    def _finished(self, path):
+        with self.lock:
+            took, self.began = time.time() - self.began, None
+            g = self.current
+            if not g:
+                self.note = "That recording wasn't for a matchup here, so it was left in OBS's folder."
+                return
+            if took < FALSE_START:
+                self.note, self.wrong = f"That was only {int(took)} seconds, so it wasn't used. {g['matchup']} is still up.", True
+                return
+            entry = {"group": g, "seconds": took, "path": path, "saved": "", "error": ""}
+            self.done.append(entry)
+            self.skip |= self._ids(g)
+            self._advance()
+            short = took < g["need_seconds"]
+            m, s = divmod(int(g["need_seconds"]), 60)
+            self.wrong = short
+            self.note = (f"Saved {g['matchup']}, but it's shorter than the {m}:{s:02d} its longest clip needs. "
+                         "Press Redo last to record it again.") if short else f"Saved {g['matchup']}."
+            up = self.current
+            if not up:
+                self.note += " That was the last matchup in the bin."
+        # Copying a big file into the 2K folder can take a while; the next match doesn't wait for it.
+        t = threading.Thread(target=self._save, args=(entry,), daemon=True)
+        self.saving.append(t)
+        t.start()
+        if up:
+            m, s = divmod(int(up["need_seconds"]), 60)
+            self.say("Too short" if short else "Match saved", f"Next: {up['matchup']}, at least {m}:{s:02d}")
+        else:
+            self.say("Too short" if short else "Match saved", "That was the last matchup in the bin.")
+
+    def _save(self, entry):
+        try:
+            entry["saved"] = self.save(entry["group"], entry["path"], entry["seconds"]) or ""
+        except Exception as e:
+            entry["error"] = str(e)
+            with self.lock:
+                self.note, self.wrong = f"Couldn't attach {entry['group']['matchup']}: {e}", True
+        with self.lock:
+            # The same recording can suit the matchup that just came up.
+            if self.current and not self.began and not self._still_needed(self.current):
+                self._advance()
+
+    def _redo(self):
+        for t in self.saving:
+            t.join()
+        entry = self.done[-1]
+        self.undo(entry["group"], entry["saved"], entry["path"])      # writes to the app's log: not under our lock
+        with self.lock:
+            self.done.pop()
+            self.skip -= self._ids(entry["group"])
+            self._advance(entry["group"])
+            self.note, self.wrong = f"Record {entry['group']['matchup']} again.", False
+
+    def _listen(self, conn):
+        ending, asked, reply, begun_at = False, 0.0, "", 0.0
+        error = ""
+        try:
+            while True:
+                with self.lock:
+                    press = self.todo.pop(0) if self.todo else ""
+                if press == "record" and not self.began:
+                    begun_at = time.monotonic()
+                    conn.ask("StartRecord")
+                elif press == "stop" or (press == "end" and self.began):
+                    ending = ending or press == "end"
+                    asked = time.monotonic()
+                    reply = conn.ask("StopRecord").get("outputPath") or ""
+                elif press == "end":
+                    break
+                elif press == "skip":
+                    with self.lock:
+                        gone = self.current
+                        if gone:
+                            self.skip |= self._ids(gone)
+                            self._advance()
+                            self.note, self.wrong = f"Skipped {gone['matchup']}. It stays in the bin.", False
+                elif press == "redo":
+                    self._redo()
+                e = conn.event(0.3)
+                state = e["eventData"].get("outputState", "") if e and e.get("eventType") == "RecordStateChanged" else ""
+                if state.endswith("_STARTED"):
+                    with self.lock:
+                        self.began, begun_at, self.wrong = time.time(), 0.0, False
+                        self.note = f"Recording {self.current['matchup']}." if self.current else "Recording."
+                elif state.endswith("_STOPPED"):
+                    path, asked = e["eventData"].get("outputPath") or reply, 0.0
+                    if self.began and path:
+                        self._finished(path)
+                    elif begun_at or self.began:
+                        with self.lock:
+                            self.began, self.wrong = None, True
+                            self.note = "OBS couldn't record. Check its recording folder and encoder in Settings > Output."
+                    begun_at = 0.0
+                    if ending:
+                        break
+                elif asked and time.monotonic() - asked > 60:
+                    raise ObsError("OBS didn't finish the recording.")
+                elif begun_at and time.monotonic() - begun_at > 10:
+                    begun_at = 0.0
+                    with self.lock:
+                        self.note, self.wrong = "OBS didn't start recording. Check for a message in OBS.", True
+                if not self.current and not self.began and not self.done:
+                    break                                   # everything was skipped
+        except ObsError as e:
+            error = str(e)
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"
+        finally:
+            conn.close()
+        for t in self.saving:
+            t.join()
+        with self.lock:
+            self.on, self.over, self.began = False, True, None
+            if error:
+                self.note, self.wrong = f"The session stopped: {error}", True
+            elif not self.wrong:
+                self.note = ""
+
+
 # ── one recording at a time ─────────────────────────────────────────────────
 
 class Recorder:

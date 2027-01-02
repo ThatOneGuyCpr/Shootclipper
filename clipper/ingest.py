@@ -27,6 +27,19 @@ def add_local_file(cfg, path, preset):
     return iid
 
 
+def video_key(url):
+    """The same key for every way of writing one YouTube link (youtu.be, shorts, &t=, ?si=)."""
+    m = re.search(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|live/|embed/|v/))([\w-]{11})", url or "")
+    return "yt:" + m.group(1) if m else (url or "").strip().split("#")[0].rstrip("/")
+
+
+def already_added(url):
+    """The interview this link is already in the list as, or None. Deleted ones don't count."""
+    key = video_key(url)
+    return next((i for i in db.list_interviews() if i.get("url") and i["status"] != "archived"
+                 and video_key(i["url"]) == key), None)
+
+
 def add_url(cfg, url, preset):
     iid = db.add_interview(url, url=url, preset=preset)
     wd = make_workdir(cfg["workspace"], iid, "download")
@@ -68,14 +81,22 @@ def download(interview, log, cfg=None):
 
     def all_routes(note=""):
         done, err = attempt(note)
+        first = err
         if err and youtube and ytdlp.refused(err):
-            done, err = attempt("YouTube refused that link. Trying another way in…", VISION)
-            if err and ytdlp.refused(err):
-                done, err = attempt(f"Refused again. Trying once more with a {LONG_WAIT}-second wait…", TV, LONG_WAIT)
-        if err and cookies and (ytdlp.asked_to_sign_in(err) or (youtube and ytdlp.refused(err))):
+            # Each route can fail in its own way (one may have no usable format), so a different
+            # error from one doesn't rule out the next.
+            for note, extra, wait in (
+                    ("YouTube refused that link. Trying another way in…", VISION, AD_MARGIN),
+                    (f"That didn't work either. Trying once more with a {LONG_WAIT}-second wait…", TV, LONG_WAIT)):
+                done, err = attempt(note, extra, wait)
+                if not err or ytdlp.asked_to_sign_in(err):
+                    break
+        if err and cookies and (ytdlp.asked_to_sign_in(err) or (youtube and ytdlp.refused(first))):
             why = "asked for a sign-in check" if ytdlp.asked_to_sign_in(err) else "is still refusing"
-            done, err = attempt(f"YouTube {why}. Trying again with your YouTube sign-in…", cookies, LONG_WAIT
-                                if ytdlp.refused(err) else AD_MARGIN)
+            done, err = attempt(f"YouTube {why}. Trying again with your YouTube sign-in…", cookies,
+                                LONG_WAIT if ytdlp.refused(first) else AD_MARGIN)
+        if err and ytdlp.refused(first) and not ytdlp.asked_to_sign_in(err):
+            err = first                 # the refusal is the real story, not how the last route failed
         return done, err
 
     done, err = all_routes()
@@ -172,8 +193,12 @@ def _download(interview, log, extra=None, wait=0, tried=None):
                          f"yt-dlp {yt_dlp.version.__version__}): {e}\n" + "\n".join(notes.lines[:10]))
             raise
         title = info.get("title") or "interview"
-    path = next((p for p in wd.glob("source.*") if p.suffix.lower() in
+    # An attempt that failed halfway can leave its picture-only half behind (source.f137.mp4).
+    # Only plain "source" is the whole video.
+    path = next((p for p in wd.glob("source.*") if p.stem == "source" and p.suffix.lower() in
                  (".mp4", ".mkv", ".webm", ".mov")), None)
     if not path:
         raise RuntimeError("Download finished but no video file was found.")
+    for p in wd.glob("source.f*"):
+        p.unlink(missing_ok=True)
     return path, title

@@ -33,6 +33,9 @@ Transcribing is the slow part: a two-hour interview takes about 40 minutes on a 
 
 - **Post.** The Post screen is for uploading the week in one go. **Fill open slots** gives finished clips the week's posting times; then each clip has buttons to open TikTok's upload page and copy the file path, caption and time. Press **Scheduled on TikTok, next clip** and it moves on; the clip counts as posted once its time passes. Every clip gets a final check first (black frames, silence, length, wrong 2K match, typos), because a post scheduled on TikTok can't be edited.
 - **Record in OBS.** Press **Record in OBS** on a matchup in the 2K bin, play the match, and stop it in the app, in OBS or with an OBS hotkey. The recording is named and attached to every clip that needs it. Needs OBS 28 or newer with Tools > WebSocket Server Settings > Enable WebSocket server ticked. OBS's own copy of the file is left alone.
+- **Week.** Every posting slot for the next seven days, the clip that fills it (or could), and what's left to do in order: record, render, review, schedule, upload. Nothing is scheduled until you press Fill (`clipper/planner.py`).
+- **Recording session.** **Record all matches** in the 2K bin works through every matchup, the ones that finish the most clips first. Start and stop from the app or with an OBS hotkey from inside the game; each recording is saved to the matchup that's up and the next one comes up, with a Windows notification saying who's next. **Redo last** replaces a bad take, and anything under 20 seconds is treated as a slip.
+- **Import TikTok stats** (Library) reads view counts and average watch time from a TikTok Studio download (.xlsx or .csv), shows which clips it matched, and saves the ones you leave ticked. It needs a file with a row per video, not the daily totals (`clipper/tiktokstats.py`).
 - **Two parts.** **Split in two** in Review turns a long story into Part 1 and Part 2 at a pause near the middle. Claude can also suggest it for stories over two and a half minutes. Part 2 is always scheduled right after Part 1.
 - **Refused YouTube downloads (403)** are retried through YouTube's other apps, then your YouTube sign-in, then a newer yt-dlp (`clipper/ingest.py`).
 - **2K for two-part clips**: one match running across both parts, or a match each with its own finish. Switch it per story in Review, or set the default in Settings (`clipper/parts.py`).
@@ -80,7 +83,7 @@ Click a matchup's name to change who the match is between. **Render without 2K**
 Settings > **Storage** shows how much space interview videos and finished clips take, with two rules:
 
 - **Delete interview videos** (default: a week after clips are made). Transcripts stay, and if you re-render one of its clips later, the video downloads again by itself.
-- **Delete finished clips** (default: a month after rendering). Scheduled clips are never deleted; posted clips keep their view counts in History.
+- **Delete finished clips** (default: a month after posting). Clips you haven't posted are never deleted; posted clips keep their view counts in History.
 
 Rules run when the app opens and after each Make clips; **Clean up now** runs them immediately. **Delete** on an interview in Home removes it with its download and transcript (finished clips stay in Library). Videos you added from your own folders are never deleted.
 

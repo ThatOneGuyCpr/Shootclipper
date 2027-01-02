@@ -1,5 +1,2 @@
-- Two-part clips can use two different 2K matches. In Review, pick "One match" or "A match each" under the layout. With a match each, both parts get their own capture and their own finish, and you can change who's in either one.
-- In the 2K bin, each part with its own match gets its own card, and the app won't give both parts the same recording by itself.
-- Settings has a "2K for two-part clips" choice for how new ones start out.
-- With one match, choosing a capture for either part now sets both, so the footage always lines up.
-- Part 1 and Part 2 are labeled in the clip list.
+- The card with the wrestler's name and the interview sits higher, so TikTok's username and caption no longer cover it. It's also further in from the left, where tall phones were cutting off its edge.
+- Clips you've already rendered keep the old position until you render them again.

@@ -69,7 +69,7 @@ DEFAULTS = {
     "old_school_share": "half",        # third | half | most: share of found interviews that are old shoots
     "pick_mode": "ask",              # ask = Make clips shows found interviews to choose from; auto = picks
     "cleanup_downloads_days": 7,     # delete downloaded interview videos this long after clips are made (0 = never)
-    "cleanup_clips_days": 30,        # delete finished clip videos this long after rendering (0 = never)
+    "cleanup_clips_days": 30,        # delete finished clip videos this long after posting (0 = never)
 }
 
 # Prices per million tokens (input, output), from Anthropic's pricing page, Dec 2026.

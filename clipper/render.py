@@ -23,8 +23,15 @@ CAPTION_MARGIN_V = 600
 SPLIT_GAME_H = 912     # split layout: your 2K match on top, interview underneath (matches your edits)
 HOOK_MARGIN_V = 250
 SIDE_L, SIDE_R = 90, 170
+# Name plate: baseline of its last line. Measured from a phone screenshot, TikTok's username and
+# caption start at y 1643 there, and about 1580 on shorter phones; the plate's box ends at 1546.
+# Tall phones also zoom the video and lose ~50px off each side, which SIDE_L clears.
+PLATE_Y = 1530
+PLATE_TOP = 1405        # above the box with both its lines; captions stay over this
 
-SWEARS = ("fuck", "shit", "bitch", "cunt", "pussy", "dick", "cock", "whore", "slut")
+# Whole words and their endings, so Hancock, Yoshitatsu, cocky and peacock are left alone.
+SWEARS = re.compile(r"(?:mother|bull|horse|dip|bat|chicken|god)?(?:fuck|shit)(?:s|ed|er|ers|ing|in|y|ty|tier|show|head|heads|face)?|"
+                    r"(?:bitch|cunt|slut|whore)(?:es|s|ed|ing|in|y)?|puss(?:y|ies)|(?:dick|cock)(?:s|head|heads|sucker|suckers|sucking)?")
 
 
 # ── subtitles ───────────────────────────────────────────────────────────────
@@ -36,9 +43,11 @@ def _clean(text):
     return text.replace("{", "(").replace("}", ")").replace("\\", "")
 
 
-def _mask(word):
-    low = word.lower()
-    if any(s in low for s in SWEARS):
+def _mask(word, after=""):
+    """Star out a swear. `after` is the next word: Dick Murdoch and Dick Slater are people."""
+    low = re.sub(r"[^a-z]", "", re.sub(r"['’]s?$", "", word.lower()))
+    name = low == "dick" and word[:1].isupper() and after[:1].isupper() and word[-1:].isalpha()
+    if SWEARS.fullmatch(low) and not name:
         letters = [i for i, ch in enumerate(word) if ch.isalpha()]
         if len(letters) > 2:
             chars = list(word)
@@ -123,7 +132,7 @@ def build_subs(cfg, clip, words, path, layout):
         _style("Handle", "Arial", 40, "&H00D0D0D0", "&H00000000", "&H00000000", 1, 0, 0, 2,
                20, 20, layout["handle_base"] + max(10, layout["bar_px"] // 2 - 22)),
         _style("Plate", "Arial", 56, "&H00111111", "&H00FFFFFF", "&H00000000", 3, 18, 0, 1,
-               0, 0, 0),
+               SIDE_L, SIDE_R, 0),
     ]
     dur = clip["end"] - clip["start"]
     lines = [_ass_header(styles)]
@@ -148,14 +157,15 @@ def build_subs(cfg, clip, words, path, layout):
         y = layout["plate_y"]
         body = name + (f"\\N{{\\fs34\\b0\\c&H555555&}}{label}" if label else "")
         lines.append(f"Dialogue: 3,{_ass_time(0.8)},{_ass_time(6.0)},Plate,,0,0,0,,"
-                     f"{{\\an1\\move(-700,{y},46,{y},0,260)\\fad(0,250)}}{body}\n")
+                     f"{{\\an1\\move(-700,{y},{SIDE_L},{y},0,260)\\fad(0,250)}}{body}\n")
 
     rel = [{"w": w["w"], "s": w["s"] - clip["start"], "e": w["e"] - clip["start"]} for w in words]
     mask = cfg.get("mask_swears", True)
+    following = {id(a): b["w"] for a, b in zip(rel, rel[1:])}
     chunks = caption_chunks(rel, max_words=1 if single else 3, max_chars=16)
     for ci, chunk in enumerate(chunks):
         next_start = chunks[ci + 1][0]["s"] if ci + 1 < len(chunks) else dur
-        shown = [_clean((_mask(w["w"]) if mask else w["w"]).upper()) for w in chunk]
+        shown = [_clean((_mask(w["w"], following.get(id(w), "")) if mask else w["w"]).upper()) for w in chunk]
         for wi, w in enumerate(chunk):
             s = w["s"] if wi else max(0.0, w["s"] - 0.05)
             e = chunk[wi + 1]["s"] if wi + 1 < len(chunk) else min(next_start, w["e"] + 0.35)
@@ -303,7 +313,7 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
             framing = "face"
         single = cfg.get("caption_style", "seam") == "single"
         layout = {"caption_margin": CAPTION_MARGIN_V, "hook_margin": HOOK_MARGIN_V,
-                  "bar_px": 0, "handle_base": 0, "plate_y": OUT_H - 330}
+                  "bar_px": 0, "handle_base": 0, "plate_y": PLATE_Y}
         bar_filter = ""
 
         if framing == "split":
@@ -352,10 +362,9 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
                           f"crop={OUT_W}:{OUT_H},setsar=1")
             # Measured from the channel's own edits: caption baseline sits 40px below the seam.
             # libass leaves ~0.36 x size of descender space under the baseline.
-            layout["caption_margin"] = (400 if single else
+            layout["caption_margin"] = (OUT_H - PLATE_TOP if single else
                                         int_h - 40 - int(0.36 * caption_size(cfg)))
             layout["hook_margin"] = 230
-            layout["plate_y"] = OUT_H - 190
         else:
             crop_w = min(sw, int(round(sh * 9 / 16)) // 2 * 2)
             if framing == "face" and crop_w < sw:
@@ -386,7 +395,7 @@ def render_clip(cfg, interview, clip, transcript, out_dir, log):
                 bar_filter = f",drawbox=x=0:y={yb}:w={OUT_W}:h={bar_px}:color=0x0E0E0E@1:t=fill"
                 if framing == "face" and preset["bar"] == "bottom":
                     layout["bar_px"] = bar_px
-                    layout["plate_y"] = OUT_H - bar_px - 40
+                    layout["plate_y"] = min(PLATE_Y, OUT_H - bar_px - 40)
 
         build_subs(cfg, clip, words, tmp / "subs.ass", layout)
         main_v = f"[{{vin}}:v]fps={FPS},{frame_chain}{bar_filter},{ass_opt},format=yuv420p[mv]"

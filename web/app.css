@@ -525,3 +525,65 @@ kbd + kbd { margin-left: 0; }
 .hook-opt { text-align: left; padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); color: inherit; font: inherit; cursor: pointer; }
 .hook-opt:hover { border-color: var(--faint); }
 .hook-opt.on { border-color: var(--accent); background: var(--accent-wash); }
+
+/* Week */
+.week { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+.panel.week-top { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 28px; padding: 18px 20px; flex: none; }
+.week-score h2 { margin: 0; font-size: 26px; line-height: 1.15; letter-spacing: -0.015em; }
+.week-bar { display: flex; gap: 3px; margin: 14px 0 10px; }
+.week-bar i { flex: 1; height: 7px; border-radius: 2px; background: var(--line); }
+.week-bar .is-finished, .week-bar .is-ready, .week-bar .is-uploaded { background: var(--ok); }
+.week-bar .is-render, .week-bar .is-record, .week-bar .is-review { background: color-mix(in srgb, var(--warn) 75%, transparent); }
+.week-todo { list-style: none; margin: 0; padding: 0; }
+.week-todo li { display: flex; align-items: center; gap: 14px; padding: 7px 0; border-top: 1px solid var(--line-soft); line-height: 1.4; }
+.week-todo li:first-child { border-top: 0; padding-top: 0; }
+.week-todo span { flex: 1; min-width: 0; }
+.week-todo em { font-style: normal; color: var(--muted); }
+.week-todo .btn { flex: none; min-width: 150px; justify-content: center; }
+.panel.week-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.week-row { display: grid; grid-template-columns: 104px 27px minmax(0, 1fr) auto 118px; gap: 14px; align-items: center; min-height: 64px; padding: 7px 16px; border-bottom: 1px solid var(--line-soft); }
+.week-when { display: flex; flex-direction: column; line-height: 1.35; }
+.week-when b { font-weight: 600; }
+.week-when span, .week-what span { color: var(--muted); font-size: 12px; }
+.week-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.week-what b, .week-what span { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.week-what span { font-weight: 400; }
+.week-row.is-empty .desk-thumb { background: none; border: 1px dashed var(--line); }
+.week-row.is-empty .week-what b { color: var(--muted); font-weight: 400; }
+.week-row .btn { justify-content: center; }
+@media (max-width: 900px) { .week-row { grid-template-columns: 92px 27px minmax(0, 1fr) 118px; } .week-row > .chip { display: none; } }
+
+/* Recording session */
+.session { max-width: 880px; margin: 2px 0 14px; padding: 18px 20px; background: var(--panel); border: 1px solid var(--accent); border-radius: 5px; }
+.session-now { display: flex; align-items: flex-start; gap: 20px; }
+.session-now > div:first-child { flex: 1; min-width: 0; }
+.session h3 { margin: 0; font-size: 26px; line-height: 1.15; letter-spacing: -0.015em; }
+.session p { margin: 6px 0 0; color: var(--muted); line-height: 1.5; }
+.session .session-note { color: var(--text); }
+.session .session-note.wrong { color: var(--warn); }
+.session-clock { text-align: right; flex: none; }
+.session-clock b { display: block; font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; }
+.session-clock span { color: var(--muted); font-size: 12.5px; }
+.session-clock.ok span { color: var(--ok); }
+.session-clock.live b { color: var(--accent-ink); }
+.session-meter { height: 5px; margin: 14px 0; border-radius: 2px; background: var(--line); overflow: hidden; }
+.session-meter i { display: block; height: 100%; width: 0; background: var(--accent); }
+.session-meter i.ok { background: var(--ok); }
+.session-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.session-foot .btn:last-child { margin-left: auto; }
+.session-done { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--line-soft); }
+.session-done li { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.session-done li span:first-child { flex: 1; }
+.session-done li span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+.session-done li.bad span:last-child { color: var(--warn); }
+
+/* TikTok stats */
+.modal-card.stats-card { width: min(720px, 92vw); max-height: 82vh; display: flex; flex-direction: column; }
+.stats-list { flex: 1; min-height: 80px; margin: 4px 0 12px; border-top: 1px solid var(--line); }
+.stats-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
+.stats-row div { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.stats-row b, .stats-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.stats-row span { color: var(--muted); font-size: 12px; font-weight: 400; }
+.stats-row .stats-n { text-align: right; font-variant-numeric: tabular-nums; }
+.stats-list details { padding: 10px 2px; color: var(--muted); }
+.stats-list details li { padding: 2px 0; }
