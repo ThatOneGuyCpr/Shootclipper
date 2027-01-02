@@ -21,6 +21,7 @@ function parseTime(text) {
 const stars = n => `<span class="stars">${"★".repeat(n)}<i>${"★".repeat(5 - n)}</i></span>`;
 
 const ICONS = {
+  search: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',
   week: '<rect x="4" y="5.5" width="16" height="14.5" rx="1"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14l2 2 4-4"/>',
   send: '<path d="M12 16V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>',
   home: '<path d="M3.5 10.5 12 4l8.5 6.5V20h-5.5v-6h-6v6H3.5z"/>',
@@ -98,6 +99,7 @@ function show(view) {
 }
 async function refreshView() {
   if (S.view === "home") await loadHome();
+  else if (S.view === "search") await loadSearch();
   else if (S.view === "week") await loadWeek();
   else if (S.view === "review") await loadReview();
   else if (S.view === "library") await loadLibrary();
@@ -286,6 +288,130 @@ function wireHome() {
     } else if (act === "paste") {
       const text = await askText("Paste Claude's reply", "Paste the whole reply. The JSON block is pulled out automatically.", "Load clips");
       if (text) { if (await attempt(() => call("paste_reply", id, text), "Clips loaded")) { R.wantIv = id; show("review"); } }
+    }
+  };
+}
+
+// ── SEARCH ─────────────────────────────────────────────────────────────────
+const Q = { term: "", run: 0, lib: null, yt: null, ytErr: "", counts: {}, added: {}, all: {}, counting: false };
+const AT = { suggested: ["in Review", "warn"], approved: ["approved", "warn"], needs_2k: ["in 2K bin", "warn"], rendered: ["ready to post", "ok"], scheduled: ["scheduled", "ok"], posted: ["posted", ""] };
+/** Coming back to the screen, or a job finishing: what you have may have changed. YouTube hasn't. */
+async function loadSearch() {
+  if (!Q.term) {
+    renderSearch();
+    if (document.activeElement === document.body || document.activeElement.matches(".rail-btn")) $("#searchInput").focus();
+    return;
+  }
+  const run = Q.run, lib = await attempt(() => call("search_library", Q.term));
+  if (lib && run === Q.run) { Q.lib = lib; renderSearch(); }
+}
+async function runSearch(term) {
+  term = term.trim();
+  if (!term) return;
+  $("#searchInput").value = term;
+  const run = ++Q.run;
+  Object.assign(Q, { term, lib: null, yt: null, ytErr: "", counts: {}, added: {}, all: {}, counting: true, blocked: false });
+  renderSearch();
+  const mine = attempt(() => call("search_library", term)).then(lib => {
+    if (run === Q.run) { Q.lib = lib || { clips: [], interviews: [] }; renderSearch(); }
+  });
+  try { const yt = await call("search_youtube", term); if (run === Q.run) Q.yt = yt; }
+  catch (e) { if (run === Q.run) { Q.yt = []; Q.ytErr = e.message; } }
+  await mine;
+  if (run !== Q.run) return;
+  renderSearch();
+  // Read each video's captions to see how much of it is about them, two at a time.
+  const todo = Q.yt.slice(0, 10);
+  const worker = async () => {
+    for (let v; (v = todo.shift()) && run === Q.run;) {
+      const got = await call("search_mentions", v.url, term).catch(() => ({ available: false }));
+      if (run !== Q.run) return;
+      Q.counts[v.url] = got;
+      if (got.blocked) { Q.blocked = true; todo.length = 0; }        // it will say the same for the rest
+      renderSearch();
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  if (run !== Q.run) return;
+  Q.counting = false;
+  if (!$("#searchOut .found:hover")) {          // don't move a row out from under the pointer
+    const n = v => (Q.counts[v.url] && Q.counts[v.url].available ? Q.counts[v.url].count : 0.5);
+    Q.yt.sort((a, b) => n(b) - n(a));
+  }
+  renderSearch();
+}
+function renderSearch() {
+  const out = $("#searchOut"), t = esc(Q.term);
+  if (!Q.term) {
+    const people = [...new Set((((S.st || {}).news || {}).topics || []).flatMap(x => x.people || []))].slice(0, 10);
+    out.innerHTML = `<div class="empty">Finds your clips, moments in interviews you've downloaded, and interviews on YouTube to make new clips from.
+      ${people.length ? `<div class="search-names"><span>In the news:</span>${people.map(p => `<button class="btn sm" data-q="${esc(p)}">${esc(p)}</button>`).join("")}</div>` : ""}</div>`;
+    return;
+  }
+  const times = n => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
+  // Your own clips and interviews stay short, so YouTube isn't buried under a name you clip a lot.
+  const few = (key, list, n, row) => list.slice(0, Q.all[key] ? undefined : n).map(row).join("")
+    + (list.length > n && !Q.all[key] ? `<div class="search-more"><button class="btn sm" data-all="${key}">Show all ${list.length}</button></div>` : "");
+  const quote = (m, url) => `<li>${url ? `<button class="link" data-watch="${esc(url)}&t=${Math.max(0, Math.floor(m.t - 5))}s" title="Watch this moment on YouTube">${fmt(m.t)}</button>` : `<b>${fmt(m.t)}</b>`} <span>…${esc(m.text)}…</span></li>`;
+  let html = "";
+  const lib = Q.lib;
+  html += `<h2 class="search-h">Your clips</h2>`;
+  if (!lib) html += `<p class="search-none">Looking…</p>`;
+  else if (!lib.clips.length) html += `<p class="search-none">No clips about ${t} yet.</p>`;
+  else html += few("clips", lib.clips, 5, c => {
+    const [label, tone] = AT[c.status] || [c.status, ""];
+    const why = [c.by ? `${esc(c.speaker)} talking` : "", c.said ? `said ${times(c.said)}` : "", !c.by && !c.said && c.match ? "in the 2K match" : ""].filter(Boolean).join(", ");
+    return `<div class="sr"><span class="desk-thumb" style="${c.thumb ? `background-image:url('${c.thumb}')` : ""}"></span>
+      <div class="week-what"><b>${esc(c.title)}</b><span>${[esc(c.interview), fmt(c.end - c.start), why].filter(Boolean).join(", ")}</span></div>
+      <span class="chip ${tone}">${label}</span><button class="btn sm" data-clip="${c.id}" data-st="${c.status}">Open</button></div>`;
+  });
+  if (lib && lib.interviews.length) {
+    html += `<h2 class="search-h">In interviews you have, not in a clip yet</h2>`;
+    html += few("ivs", lib.interviews, 4, i => `<div class="sr sr-iv"><div class="week-what"><b>${esc(i.title)}</b><span>${i.spots ? `Comes up in ${plural(i.spots, "more place")}` : "Not transcribed yet"}</span>
+      ${i.moments.length ? `<ul class="said">${i.moments.map(m => quote(m)).join("")}</ul>` : ""}</div>
+      ${i.transcribed ? `<button class="btn sm primary" data-about="${i.id}" ${S.busy ? "disabled" : ""} title="Claude reads this interview again, looking only for ${t}. New clips are added to Review.">Find clips</button>`
+        : `<button class="btn sm" data-iv="${i.id}" ${S.busy ? "disabled" : ""}>Make clips</button>`}</div>`);
+  }
+  html += `<h2 class="search-h">On YouTube${Q.counting && Q.yt && Q.yt.length ? `<span>Counting how often ${t} comes up in each one…</span>` : Q.blocked ? "<span>YouTube wants a sign-in before it shares captions, so mentions aren't counted. You can set one up in Settings.</span>" : ""}</h2>`;
+  if (!Q.yt) html += `<p class="search-none">Searching YouTube…</p>`;
+  else if (Q.ytErr) html += `<p class="search-none">${esc(Q.ytErr)}</p>`;
+  else if (!Q.yt.length) html += `<p class="search-none">No new interviews found for ${t}.</p>`;
+  else html += Q.yt.map(v => {
+    const n = Q.counts[v.url], done = Q.added[v.url];
+    const said = Q.blocked && !(n && n.available) ? "" : !n ? (Q.counting && Q.yt.indexOf(v) < 10 ? "Reading captions…" : "") : !n.available ? "Captions couldn't be read" : n.count ? `${t} comes up ${times(n.count)}` : `${t} never comes up in the captions`;
+    return `<div class="found ${n && n.available && !n.count ? "quiet" : ""}">
+      <button class="found-thumb" data-watch="${esc(v.url)}" title="Watch on YouTube"><img src="${esc(v.thumb)}" alt="" loading="lazy" onerror="this.remove()"><span class="len">${fmt(v.duration || 0)}</span></button>
+      <div class="found-body"><div class="found-title" title="${esc(v.title)}">${esc(v.title)}</div><div class="found-meta">${esc([v.channel, views(v.views)].filter(Boolean).join(", "))}</div>
+        <p class="found-stories"><b>${said}</b></p>${n && n.moments && n.moments.length ? `<ul class="said">${n.moments.slice(0, 2).map(m => quote(m, v.url)).join("")}</ul>` : ""}</div>
+      <div class="found-actions">${done ? `<span class="chip ok">${done}</span>` : `<button class="btn sm primary" data-take="${esc(v.url)}" data-now="1" ${S.busy ? "disabled" : ""} title="Makes clips about ${t} only">Make clips</button><button class="btn sm" data-take="${esc(v.url)}" title="Add to Your interviews for later">Queue</button>`}</div></div>`;
+  }).join("");
+  const keep = out.scrollTop;
+  out.innerHTML = html;
+  out.scrollTop = keep;
+}
+function wireSearch() {
+  $("#searchForm").onsubmit = e => { e.preventDefault(); runSearch($("#searchInput").value); };
+  document.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") { e.preventDefault(); show("search"); $("#searchInput").focus(); $("#searchInput").select(); }
+  });
+  $("#searchOut").onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const d = b.dataset;
+    if (d.q) runSearch(d.q);
+    else if (d.all) { Q.all[d.all] = true; renderSearch(); }
+    else if (d.watch) attempt(() => call("open_url", d.watch));
+    else if (d.about) { b.disabled = true; attempt(() => call("clips_about", +d.about, Q.term), `Looking for clips about ${Q.term}. They'll be in Review.`); }
+    else if (d.iv) attempt(() => call("make_interview", +d.iv));
+    else if (d.take) {
+      const v = Q.yt.find(x => x.url === d.take);
+      b.disabled = true;
+      const ok = await attempt(() => call("search_make", v.url, v.title, Q.term, v.duration || 0, !!d.now), d.now ? `Making clips about ${Q.term}` : "Queued under Your interviews");
+      if (ok) Q.added[v.url] = d.now ? "Making clips" : "Queued";
+      renderSearch();
+    } else if (d.clip) {
+      if (d.st === "needs_2k") show("bin");
+      else if (["rendered", "scheduled", "posted"].includes(d.st)) { const tab = $(`#libSeg [data-w="${d.st === "rendered" ? "to_post" : d.st}"]`); show("library"); if (tab) tab.click(); }
+      else openInReview(+d.clip);
     }
   };
 }
@@ -1454,6 +1580,7 @@ function boot() {
   wireHome(); wireReview(); wireLibrary(); wireBin(); wireDesk(); wireSettings();
   wireTitlebar();
   wireWeek();
+  wireSearch();
   showEditor(false);
   applyTheme(document.documentElement.dataset.theme || "system");
   const hash = location.hash.slice(1);

@@ -47,6 +47,10 @@ def wants_screening(cfg, iv):
         and cfg.get("transcribe_mode", "stories") == "stories"
 
 
+class NothingAboutIt(RuntimeError):
+    """The captions hold no stories about what was searched for."""
+
+
 def story_sections(cfg, iv, wd, log, step=_no_step):
     """Find this interview's story sections from its captions (once; saved as screen.json).
     Returns [[start, end], ...] for Whisper, or [] to transcribe everything."""
@@ -58,7 +62,7 @@ def story_sections(cfg, iv, wd, log, step=_no_step):
         step("screen", "active")
         log("🔎 Reading the captions to find the stories…")
         try:
-            result = screen.screen_url(cfg, iv["url"])
+            result = screen.screen_url(cfg, iv["url"], focus=iv.get("focus") or "")
         except jobs.Cancelled:
             raise
         except Exception as e:
@@ -75,6 +79,11 @@ def story_sections(cfg, iv, wd, log, step=_no_step):
         log(f"   {result.get('reason') or 'captions unavailable'}; transcribing the whole interview")
         return []
     secs = screen.sections(result.get("stories") or [], result.get("duration") or 0)
+    if not secs and iv.get("focus"):
+        # Don't spend an hour downloading and transcribing it. The next try is an ordinary one.
+        db.update_interview(iv["id"], focus="", pick_reason="")
+        (Path(wd) / "screen.json").unlink(missing_ok=True)
+        raise NothingAboutIt(f"No real stories about {iv['focus']} in this one. Try again makes clips from the rest of it.")
     if not secs:
         log("   no clear stories in the captions; transcribing the whole interview to be sure")
         return []
@@ -168,7 +177,7 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
                                        notes=screen.load(wd), learn=cfg.get("learn_from_views", True),
                                        minute_rule=cfg.get("minute_rule", True))
         n = analyze.ingest_result(iv, data, result, cfg)
-        if n == 0 and data.get("partial"):
+        if n == 0 and data.get("partial") and not iv.get("focus"):
             # The first pass pointed at the wrong places. Fall back to the full transcript once.
             log("   no usable clips in the story sections; transcribing the whole interview instead")
             step("transcribe", "active")
@@ -182,7 +191,7 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
             n = analyze.ingest_result(iv, data, result, cfg)
         db.update_interview(iid, status="analyzed", review_hidden=0, cost=(iv.get("cost") or 0) + cost, error="",
                             attempts=0)
-        log(f"✓ {n} clip ideas from “{iv['title']}”")
+        log(f"✓ {n} clip ideas{' about ' + iv['focus'] if iv.get('focus') else ''} from “{iv['title']}”")
         step("analyze", "done")
         return db.get_interview(iid)
     except Exception as e:
@@ -193,8 +202,43 @@ def process_interview(cfg, iid, log, progress=lambda p: None, step=_no_step):
         db.update_interview(iid, status="error", error=str(e)[:500],
                             attempts=(iv.get("attempts") or 0) + 1)
         log(f"✗ {iv['title']}: {e}")
+        if isinstance(e, NothingAboutIt):
+            db.update_interview(iid, attempts=MAX_AUTO_RETRIES)     # yours to retry, not Make clips'
+            raise
         log(traceback.format_exc(limit=2))
         raise
+
+
+def clips_about(cfg, iid, term, log, step=_no_step):
+    """Look through an interview you already have for clips about one thing, and add them to its
+    suggestions. Returns how many were new."""
+    iv = db.get_interview(iid)
+    wd = Path(iv["workdir"])
+    data = transcribe.load(wd)
+    if not data:
+        raise RuntimeError("That interview isn't transcribed yet. Use Make clips on it first.")
+    if not iv["source_path"] or not Path(iv["source_path"]).exists():
+        if not iv.get("url"):
+            raise RuntimeError("That interview's video file was moved or deleted, so no clips can be cut from it.")
+        step("download", "active")
+        log(f"⬇ The video was cleaned up, so downloading it again: {iv['title']}")
+        path, _ = ingest.download(iv, log)
+        db.update_interview(iid, source_path=str(path))
+        step("download", "done")
+    jobs.check()
+    step("analyze", "active")
+    log(f"🔎 Looking for clips about {term} in “{iv['title']}”")
+    contact = wd / "contact_sheet.jpg"
+    result, cost = analyze.run_api(dict(iv, focus=term), data, util.read_json(wd / "energy.json", {}),
+                                   contact if contact.exists() else None, models.main(cfg), log, current_news_text(cfg),
+                                   learn=cfg.get("learn_from_views", True), minute_rule=cfg.get("minute_rule", True))
+    n = analyze.ingest_result(iv, data, result, cfg, add=True)
+    status = "analyzed" if n or iv["status"] in ("analyzed", "done") else iv["status"]
+    db.update_interview(iid, status=status, cost=(iv.get("cost") or 0) + cost, **({"review_hidden": 0} if n else {}))
+    log(f"✓ {n} new clip{'' if n == 1 else 's'} about {term} in Review" if n else
+        f"☞ Nothing new about {term} there makes a good clip")
+    step("analyze", "done")
+    return n
 
 
 def packet_for(cfg, iid):

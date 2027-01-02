@@ -222,11 +222,19 @@ def sections(stories, duration, limit=MAX_SECTION_SECONDS):
     return out
 
 
-def find_stories(cfg, title, cues, duration, client=None):
-    """Ask the screening model where the stories are. Returns (stories, summary, cost)."""
+FOCUS = """
+
+ONLY LIST STORIES ABOUT: {focus}. They have to be the subject or a main character, or the one
+telling a story about themselves. A passing mention doesn't count. Leave every other story out,
+however good it is. If there are none, return an empty list."""
+
+
+def find_stories(cfg, title, cues, duration, client=None, focus=""):
+    """Ask the screening model where the stories are (only those about focus, if given).
+    Returns (stories, summary, cost)."""
     client = client or llm.client()
     prompt = SCREEN_PROMPT.format(title=title or "(untitled)", length=util.ts(duration),
-                                  captions=caption_lines(cues))
+                                  captions=caption_lines(cues)) + (FOCUS.format(focus=focus) if focus else "")
     model = models.small(cfg)
     try:
         result, responses = llm.structured(client, model=model, schema=SCREEN_SCHEMA, max_tokens=4000,
@@ -243,7 +251,7 @@ def find_stories(cfg, title, cues, duration, client=None):
             llm.spend("screening", model, responses))
 
 
-def screen_url(cfg, url, client=None):
+def screen_url(cfg, url, client=None, focus=""):
     """Captions + story finding for one link. Always returns a dict:
        {"available": False, "reason": ...}                       captions couldn't be used
        {"available": True, "stories": [...], "summary", "cost",
@@ -257,7 +265,7 @@ def screen_url(cfg, url, client=None):
     if not cues:
         return dict(meta, available=False, reason="no English captions on this video")
     duration = meta["duration"] or (cues[-1][0] + 5)
-    stories, summary, cost = find_stories(cfg, meta["title"], cues, duration, client)
+    stories, summary, cost = find_stories(cfg, meta["title"], cues, duration, client, focus)
     return dict(meta, available=True, stories=stories, summary=summary, cost=round(cost, 4),
                 duration=duration, **summarize(stories))
 

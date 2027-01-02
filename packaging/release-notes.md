@@ -1,2 +1,3 @@
-- The card with the wrestler's name and the interview sits higher, so TikTok's username and caption no longer cover it. It's also further in from the left, where tall phones were cutting off its edge.
-- Clips you've already rendered keep the old position until you render them again.
+- Search: press Ctrl+F, or Search on the left, and type a name like CM Punk. You get your own clips that feature him, moments in interviews you've downloaded that aren't clips yet, and interviews on YouTube.
+- Make clips on a YouTube result only makes clips about what you searched for. Find clips does the same in an interview you already have, and adds them to Review beside the ones there.
+- Found interviews now leaves out videos posted jointly with WWE or AEW ("Games With Names and WWE"). Those slipped past the blocked channels list.

@@ -45,8 +45,10 @@ def load():
 def reason(channel, title, rules=None):
     """Why a video is blocked (a short phrase), or None if it's fine."""
     channels, shows = rules or load()
-    if norm(channel) in channels:
-        return f"channel {channel}"
+    # A joint upload lists every channel on it: "Games With Names and WWE".
+    for name in [channel, *re.split(r",\s*|\s+and\s+|\s+&\s+", channel or "")]:
+        if norm(name) in channels:
+            return f"channel {name}"
     t = f" {norm(title)} "
     for s in shows:
         if f" {s} " in t:

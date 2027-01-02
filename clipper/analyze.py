@@ -179,6 +179,13 @@ def performance_notes(rows=None, min_clips=8):
     return "\n".join(out)
 
 
+def focus_note(focus):
+    return ["", f"THIS TIME, ONLY CLIPS ABOUT: {focus}. They searched for it. {focus} has to be the subject of the clip or a "
+            "main character in the story (telling a story about themselves counts). Skip passing mentions and every other "
+            "story, however good. Return fewer clips, or none, before padding the list. If the transcript misspells the "
+            "name, spell it right in the title and caption."] if focus else []
+
+
 def build_context(interview, data, energy, news_text="", notes=None, learn=True):
     lib = db.library_digest()
     perf = performance_notes() if learn else ""
@@ -198,6 +205,7 @@ def build_context(interview, data, energy, news_text="", notes=None, learn=True)
     parts = [
         f"INTERVIEW: {interview['title']}",
         f"Why this video was picked: {interview.get('pick_reason') or 'added manually'}",
+        *focus_note(interview.get("focus")),
         "",
         "CURRENT TOPICS (this week in wrestling):",
         news_text or "(none supplied)",
@@ -269,10 +277,18 @@ def parse_reply(text):
     return obj
 
 
-def ingest_result(interview, data, result, cfg=None):
-    """Snap times to word boundaries, store clips, save analysis.json."""
+def _covered(c, others):
+    """Most of this clip is already in another one."""
+    return any(min(c["end"], o["end"]) - max(c["start"], o["start"]) > 0.5 * min(c["end"] - c["start"], o["end"] - o["start"])
+               for o in others)
+
+
+def ingest_result(interview, data, result, cfg=None, add=False):
+    """Snap times to word boundaries, store clips, save analysis.json. add: keep the suggestions
+    that are there and only put in what they don't already cover."""
     wd = Path(interview["workdir"])
-    util.write_json(wd / "analysis.json", result, indent=2)
+    if not add:
+        util.write_json(wd / "analysis.json", result, indent=2)
     duration = float(data.get("duration") or 0)
     made = db.made_ids()
     clips = []
@@ -303,7 +319,11 @@ def ingest_result(interview, data, result, cfg=None):
         if c["repeat_of"] not in made:
             c["repeat_of"] = 0                       # a number that isn't a made clip
         clips.append(c)
-    db.clear_suggestions(interview["id"])
+    if add:
+        there = [c for c in db.list_clips(interview["id"]) if c["status"] != "rejected"]
+        clips = [c for c in clips if not _covered(c, there)]
+    else:
+        db.clear_suggestions(interview["id"])
     cfg = cfg or config.load()
     for cid, c in zip(db.add_clips(interview["id"], clips), clips):
         try:
@@ -315,6 +335,8 @@ def ingest_result(interview, data, result, cfg=None):
                 parts.split(cfg, db.get_clip(cid), data, near)
             except ValueError:
                 pass                 # no good place to break: it stays one long clip
+    if add:
+        return len(clips)
     info = result.get("interview", {})
     db.update_interview(interview["id"], source_label=info.get("source_label", ""),
                         speakers=", ".join(info.get("speakers", [])),

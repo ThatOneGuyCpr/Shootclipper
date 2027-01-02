@@ -54,7 +54,7 @@ def init():
         c.executescript(SCHEMA)
         # light migrations for older databases
         cols = {r[1] for r in c.execute("PRAGMA table_info(interviews)")}
-        for col in ("pick_reason", "topic", "source_label", "era"):
+        for col in ("pick_reason", "topic", "source_label", "era", "focus"):
             if col not in cols:
                 c.execute(f"ALTER TABLE interviews ADD COLUMN {col} TEXT DEFAULT ''")
         if "attempts" not in cols:

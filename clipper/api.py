@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import (analyze, applog, backup, cleanup, config, db, encoder, finalcheck, gameplay, ingest, jobs, jsruntime, models, news,
-               obs, parts, pipeline, planner, posting, remind, render, signals, tiktokstats, transcribe, twokbin, updater, util, ytdlp, winframe)
+               obs, parts, pipeline, planner, posting, remind, render, screen, search, signals, tiktokstats, transcribe, twokbin, updater, util, ytdlp, winframe)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -322,6 +322,53 @@ class Api:
         iid = pipeline.queue_pick(self._cfg, url)
         self._bump()
         return self._go("Making clips", iid=iid)
+
+    # ── search ──────────────────────────────────────────────────────────────
+
+    @exposed
+    def search_library(self, term):
+        """Your clips, and moments in your interviews, that feature the term."""
+        found = search.library(self._cfg, term)
+        clips = [{**{k: r["clip"][k] for k in ("id", "title", "rating", "status", "start", "end", "scheduled_for", "views")},
+                  "part": r["clip"].get("part") or 0, "speaker": r["clip"].get("speaker") or "",
+                  "interview": r["clip"]["interview_title"], "said": r["said"], "by": r["by"], "about": r["about"],
+                  "match": r["match"], "thumb": self._thumb(r["clip"])} for r in found["clips"]]
+        ivs = [{"id": r["interview"]["id"], "title": r["interview"]["title"], "mentions": r["mentions"],
+                "spots": len(r["moments"]), "moments": r["moments"][:3],
+                "transcribed": r["interview"]["status"] in ("transcribed", "prepped", "needs_paste", "analyzed", "done")}
+               for r in found["interviews"]]
+        return {"term": found["term"], "clips": clips, "interviews": ivs}
+
+    @exposed
+    def search_youtube(self, term):
+        return [dict(c, thumb=f"https://i.ytimg.com/vi/{screen.video_id(c['url'])}/mqdefault.jpg")
+                for c in search.youtube(self._cfg, term)]
+
+    @exposed
+    def search_mentions(self, url, term):
+        return search.mentions(url, term, self._cfg)
+
+    @exposed
+    def search_make(self, url, title, term, duration=0, now=True):
+        """Make clips about the term from a YouTube result, or queue it for later."""
+        with self._lock:
+            if now and self._busy:
+                raise RuntimeError("Something is already running. Stop it first, or queue this one.")
+        iid = search.add(self._cfg, url, title, term, duration)
+        self._log(f"Queued {title} for clips about {term}")
+        self._bump()
+        return self._go("Making clips", iid=iid) if now else True
+
+    @exposed
+    def clips_about(self, iid, term):
+        """Have Claude look through an interview you already have for clips about the term."""
+        if self._cfg.get("analysis_mode") != "api":
+            raise RuntimeError("Finding clips this way needs API mode. Switch Analysis to API in Settings.")
+        term = search.Term(term)
+        if not term:
+            raise ValueError("Type a name or a word to search for.")
+        return self._start(f"Finding clips about {term.text}", ["analyze"],
+                           lambda: pipeline.clips_about(self._cfg, int(iid), term.text, self._log, self._step))
 
     @exposed
     def dismiss_pick(self, url):

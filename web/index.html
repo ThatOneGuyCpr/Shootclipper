@@ -22,6 +22,7 @@
   <nav class="rail" aria-label="Sections">
     <div class="mark" title="Shoot Clipper"><svg viewBox="0 0 24 24"><path d="M4 5h16v3H4zM4 10.5h10v3H4zM4 16h16v3H4z"/></svg></div>
     <button class="rail-btn" data-view="home" title="Home"><span class="ico" data-ico="home"></span><span>Home</span></button>
+    <button class="rail-btn" data-view="search" title="Find clips and interviews about anyone (Ctrl+F)"><span class="ico" data-ico="search"></span><span>Search</span></button>
     <button class="rail-btn" data-view="week" title="This week's posting slots and what's left to do"><span class="ico" data-ico="week"></span><span>Week</span></button>
     <button class="rail-btn" data-view="review" title="Review"><span class="ico" data-ico="cut"></span><span>Review</span></button>
     <button class="rail-btn" data-view="bin" title="Clips waiting for 2K footage"><span class="ico" data-ico="pad"></span><span>2K bin</span></button>
@@ -71,6 +72,17 @@
               <div class="scroll" id="newsList"></div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- SEARCH -->
+      <section class="view" id="view-search" hidden>
+        <div class="search">
+          <form class="panel search-bar" id="searchForm" role="search">
+            <input id="searchInput" type="search" placeholder="Search for a wrestler, a feud, a place" aria-label="Search for" autocomplete="off" spellcheck="false" maxlength="80">
+            <button class="btn primary" id="searchGo">Search</button>
+          </form>
+          <div class="panel search-out"><div class="scroll" id="searchOut"></div></div>
         </div>
       </section>
 
